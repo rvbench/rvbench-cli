@@ -168,7 +168,7 @@ fn validate(kind: &Validation) -> Result<i32> {
 fn execute(options: &Options) -> Result<i32> {
     match &options.command {
         Command::Init(options) => init::run(options)?,
-        Command::Control { action } => control::run(options.base.as_deref(), action)?,
+        Command::Control { action } => return control::run(options.base.as_deref(), action),
         Command::Auth { action } => crate::auth::run(options.base.as_deref(), action)?,
         Command::Worker { action } => return worker::run(options.base.as_deref(), action),
         Command::Validate { kind } => return validate(kind),
