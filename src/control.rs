@@ -44,6 +44,10 @@ pub enum Action {
         #[arg(long)]
         wait: bool,
     },
+    /// 打印一个任务的硬件指标（扁平表，来自 /jobs/{id}/hw-metrics）。
+    Hw {
+        job_id: String,
+    },
     Jobs,
     Workers,
     Capabilities,
@@ -78,6 +82,66 @@ fn runtime_ref(value: &str) -> Result<String, String> {
         Err(format!(
             "`{value}` 不是合法的 runtime 引用；期望 ID[@MAJOR.MINOR[.PATCH]]，ID 为 [a-z][a-z0-9-]{{0,31}}"
         ))
+    }
+}
+
+/// 扁平表：报表和人工核对都读这一份，字段口径与 API 完全一致，不做本地换算。
+fn print_hardware(value: &Value) {
+    let job = value["job_id"].as_str().unwrap_or("?");
+    let Some(hardware) = value["hardware"].as_object() else {
+        let reason = value["reason"].as_str().unwrap_or("worker 未启用采集");
+        println!("{job}: 未采集硬件指标（{reason}）");
+        return;
+    };
+    let scope = &hardware["scope"];
+    println!(
+        "{job}  perf {}  kernel {}  采样 {} 轮  主簇 {}",
+        hardware["perf_version"].as_str().unwrap_or("—"),
+        hardware["kernel"].as_str().unwrap_or("—"),
+        scope["samples"].as_i64().unwrap_or(0),
+        scope["cluster"].as_str().unwrap_or("—"),
+    );
+    if hardware["unstable"].as_bool() == Some(true) {
+        println!("注意：重复采样变异系数超过 5%，该 run 不参与排行榜。");
+    }
+    let rows: Vec<[String; 4]> = value["flat"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            [
+                row["name"].as_str().unwrap_or("?").to_string(),
+                match row["value"].as_f64() {
+                    Some(v) if v.fract() == 0.0 && v.abs() < 1e15 => format!("{v:.0}"),
+                    Some(v) => format!("{v:.6}"),
+                    None => "—".into(),
+                },
+                row["unit"].as_str().unwrap_or("").to_string(),
+                row["cluster"].as_str().unwrap_or("").to_string(),
+            ]
+        })
+        .collect();
+    let name_width = rows
+        .iter()
+        .map(|row| row[0].len())
+        .chain(std::iter::once(4))
+        .max()
+        .unwrap_or(4);
+    let value_width = rows
+        .iter()
+        .map(|row| row[1].len())
+        .chain(std::iter::once(5))
+        .max()
+        .unwrap_or(5);
+    println!(
+        "{:<name_width$}  {:>value_width$}  {:<10}  CLUSTER",
+        "NAME", "VALUE", "UNIT"
+    );
+    for row in rows {
+        println!(
+            "{:<name_width$}  {:>value_width$}  {:<10}  {}",
+            row[0], row[1], row[2], row[3]
+        );
     }
 }
 
@@ -170,6 +234,12 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
         Action::Get { job_id, wait } => {
             (reqwest::Method::GET, format!("/jobs/{job_id}"), None, *wait)
         }
+        Action::Hw { job_id } => (
+            reqwest::Method::GET,
+            format!("/jobs/{job_id}/hw-metrics?format=flat"),
+            None,
+            false,
+        ),
         Action::Jobs => (reqwest::Method::GET, "/jobs".into(), None, false),
         Action::Workers => (reqwest::Method::GET, "/cluster/workers".into(), None, false),
         Action::Capabilities => (reqwest::Method::GET, "/capabilities".into(), None, false),
@@ -197,6 +267,10 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
     let status = response.status();
     let mut value: Value = response.json()?;
     ensure!(status.is_success(), "HTTP {status}: {value}");
+    if matches!(action, Action::Hw { .. }) {
+        print_hardware(&value);
+        return Ok(0);
+    }
     if wait {
         validate("JobRecord", &value)?;
         let until = Instant::now() + Duration::from_secs(3600);
