@@ -1,81 +1,122 @@
+[简体中文](README_ZH.md) | English
+
 # rvbench-cli
 
-[`rvbench`](https://github.com/rvbench/rvbench) 的控制面客户端与离线合同校验库。Rust 原生、无 Python 包装，`--help` 查看全部子命令。
+The rvbench control-plane client and offline contract validator. Rust native, no Python wrapper; `rvbench --help` lists every subcommand.
 
-本仓自 2026-10-19 起从主仓的 `cli/` 目录拆出独立发布；主仓只保留维护工具 `rvbench-tools`，并以 git 依赖固定本仓 rev。
+This repository was split out of the `cli/` directory of the main rvbench repository on 2026-10-19 (commit `31a43fc`) and is released on its own. It pins `rvbench-protocol` as a git dependency.
 
-## 安装
+## Installation
 
 ```sh
-cargo install --path . --locked     # 同时安装 rvbench 与 rb-cli
-cargo build --release --locked      # 或只构建产物
+cargo install --path . --locked     # installs both rvbench and rb-cli
+cargo build --release --locked      # or just build the artifacts
 ```
 
-`rb-cli` 是 `rvbench` 的命令别名：两个 bin 目标共用同一入口，参数、退出码与输出完全一致，`--help` 会显示实际被调用的名字。
+`rb-cli` is a command alias of `rvbench`: both bin targets share one entry point (`src/cli.rs`), so arguments, exit codes and output are identical, and the usage line shows the name of the binary that was actually invoked.
 
 ```sh
 rvbench --help
-rb-cli --help        # 同一套子命令
+rb-cli --help        # same subcommand set
 ```
 
-## 初始化
+## Subcommands
 
-`rb-cli init` 从 GitHub 拉取组件，生成一个能跑通 hello-world 的本地环境：worker / manager 源码与配置、hello-world suite、合同 schema、可直接提交的 `JobRequest`，以及 Makefile 与记录来源和内容摘要的 `rvbench.init.json`。
+| Command | What it does |
+| --- | --- |
+| `init` | Scaffold a hello-world environment (worker / manager / suite) |
+| `control` | Manager queue and cluster endpoints: `submit` / `get` / `hw` / `jobs` / `workers` / `capabilities` / `cancel` / `drain` |
+| `auth` | Manager `/auth/*` endpoints: `login` / `status` / `logout` |
+| `worker` | Direct-to-worker endpoints: `submit` / `get` / `cancel` / `capabilities` / `metrics` / `manage` |
+| `validate` | Offline contract validation: `spec` / `hidden` / `results` / `baseline-results` |
+| `digest` | Spec digest, optionally for a single baseline entry |
+
+`--base` is the only global flag. `--direct` belongs to `control submit`, `--wait` to `control submit` / `control get` / `worker submit` / `worker get`, and `--quiet` to `worker submit`.
+
+## Init
+
+`rb-cli init` pulls the components and generates a local environment that can run hello-world end to end: worker / manager sources and configs, the hello-world suite, the contract schemas, a `JobRequest` that can be submitted as is, plus a Makefile and a `rvbench.init.json` that records each component's origin and content digest.
 
 ```sh
 rb-cli init demo                              # worker + manager + suite
-rb-cli init demo --worker --backend k1        # 只要 worker（manager: null，独立模式）
-rb-cli init demo --source git                 # 走本机 git 凭据，适合私有仓
-rb-cli init demo --source local --local-root ../code_repos   # 离线，复制本地检出
+rb-cli init demo --worker --backend k1        # worker only (manager: null, standalone)
+rb-cli init demo --source git                 # uses the local git credentials, for private repos
+rb-cli init demo --source local --local-root ../code_repos   # offline, copies a local checkout
 ```
 
-| 选项 | 说明 |
+| Option | Meaning |
 | --- | --- |
-| `--worker` / `--manager` / `--suite` | 选择组件；都不给时三者全要 |
-| `--source github\|git\|local` | `github` 拉 tarball（私有仓需 `GH_TOKEN` / `GITHUB_TOKEN`），`git` 走 `git clone`，`local` 复制本地检出 |
-| `--ref` | 分支 / 标签 / 提交，默认 `main` |
-| `--backend k3\|k1` | 写进 worker 配置与示例 `JobRequest` |
-| `--manager-port` / `--worker-port` / `--bind` | 生成的监听地址，默认 `127.0.0.1:18800` / `18801` |
-| `--proxy` | GitHub 下载走代理 |
-| `--build` | 生成后顺手 `cargo build --release --locked` |
-| `--force` | 覆盖已存在的目录（目标目录默认必须为空） |
-| `--json` | 输出清单而不是人类可读摘要 |
+| `--worker` / `--manager` / `--suite` | Pick components; with none given all three are fetched |
+| `--source github\|git\|local` | `github` pulls a tarball (private repos need `GH_TOKEN` / `GITHUB_TOKEN`), `git` runs `git clone --depth 1`, `local` copies a local checkout |
+| `--ref` | Branch / tag / commit, default `main` |
+| `--local-root` | Checkout root for `--source local` (default: `RVBENCH_REPO_ROOT`) |
+| `--backend k3\|k1` | Written into the worker config and the sample `JobRequest`; default `k3` |
+| `--manager-port` / `--worker-port` / `--bind` | Listen addresses written into the generated configs; default `127.0.0.1` with ports `18800` / `18801` |
+| `--proxy` | Proxy used for the GitHub download |
+| `--build` | Run `cargo build --release --locked` on the fetched components |
+| `--force` | Overwrite a non-empty target directory (otherwise it must be empty) |
+| `--json` | Print the manifest instead of the human-readable summary |
 
-生成后按目录里的 `README.md` / `Makefile` 走：`make build` → `make manager` / `make worker` → `make validate` → `make submit`。`config.json` 里的 `data_dir` 是相对路径，服务从环境根目录启动，整个目录可以原样搬到板端；`--force` 重跑会重拉组件并覆盖配置，`data/` 保留。
+Components land in `manager/`, `worker/` and `suites/kernels/hello-world/`; with the suite selected, `schemas/` holds the four contract schemas, `jobs/hello-world.json` holds the submit-ready `JobRequest`, and `data/manager` + `data/worker` hold the service data directories. `Makefile`, `README.md`, `.gitignore` and `rvbench.init.json` (schema `rvbench.init/1`: per-component source, ref, commit, file count and content SHA-256) are always written.
 
-## 控制面
+Afterwards, follow the `README.md` / `Makefile` in the generated directory: `make build` → `make manager` / `make worker` → `make validate` → `make submit`. The `validate` and `submit` targets exist only when the suite was selected. `data_dir` in `config.json` is a relative path, so the services must be started from the environment root and the whole directory can be moved to the board as is; re-running with `--force` re-pulls the components and overwrites the configs, `data/` is kept.
 
-`--base` 指向 manager（默认 `http://127.0.0.1:18800`）或独立 worker 的 18801；直连 worker 时加 `--direct`。
+## Control plane
+
+`--base` points at the manager (default `http://127.0.0.1:18800`).
 
 ```sh
-rvbench control workers                      # 节点
-rvbench control capabilities                 # 能力表
-rvbench control submit job.json --wait       # 提交
-rvbench control get JOB_UUID --wait          # 查询
-rvbench control cancel JOB_UUID              # 取消未运行任务
-rvbench control drain WORKER_ID              # 排空节点
+rvbench control workers                      # nodes
+rvbench control capabilities                 # capability table
+rvbench control jobs                         # job list
+rvbench control submit job.json --wait       # submit
+rvbench control get JOB_UUID --wait          # query
+rvbench control hw JOB_UUID                  # flat hardware-metric table
+rvbench control cancel JOB_UUID              # cancel a queued or running job
+rvbench control drain WORKER_ID              # drain a node
 ```
 
-## 直连 worker
+`control submit` takes a bare `JobRequest` and sends it as the request body; `--direct` wraps the same job as a `WorkerSubmission` envelope, the shape a worker receives. `--runtime ID[@VER]`, `--source-kind c|python|triton|mlir` and `--entry SYMBOL` fill in the runtime fields (`--source-kind` and `--entry` require `--runtime`); `--legacy` writes the deprecated `implementation` field instead of the new runtime fields.
 
-不经过 manager，直接打 worker 的 `/jobs`。`--base` 省略时默认 `http://127.0.0.1:18801`。
+## Direct worker
+
+No manager in between: straight to the worker's `/jobs`. When `--base` is omitted it defaults to `http://127.0.0.1:18801`.
 
 ```sh
 rvbench --base http://10.18.60.18:18801 worker submit job.json --wait
-rvbench --base http://10.18.60.18:18801 worker submit job.json --wait --quiet   # 只回 "<job_id> <state>"
+rvbench --base http://10.18.60.18:18801 worker submit job.json --wait --quiet   # only "<job_id> <state>"
 rvbench --base http://10.18.60.18:18801 worker get JOB_UUID
 rvbench --base http://10.18.60.18:18801 worker cancel JOB_UUID
 rvbench --base http://10.18.60.18:18801 worker capabilities
 rvbench --base http://10.18.60.18:18801 worker metrics
 ```
 
-作业文件两种都收：裸 `JobRequest`，或 `{"request": ...}` 包装；提交前按合同 schema 校验，请求体固定是 `WorkerSubmission`。
+Job files come in two shapes: a bare `JobRequest`, or a `{"request": ...}` wrapper; both are accepted and validated against the contract before anything is sent, and the request body on the wire is always a `WorkerSubmission` (without an assignment).
 
-`--wait` 会轮询到终态；终态不是 `done` 时退出码为 3，便于脚本判断。HTTP 失败退出码为 1，错误优先显示合同里的 `error` 字段。指向回环地址时不走 `HTTP_PROXY`。
+`--wait` polls to a terminal state (`GET /jobs/{id}?wait=25`, bounded to one hour); a terminal state other than `done` exits with code 3. HTTP failures exit with 1, and the direct-worker path prefers the contract's `error` field in the message. Targets on loopback bypass `HTTP_PROXY`; the control-plane client keeps the system proxy.
 
-## 离线校验
+## Auth and worker records
 
-不访问网络；合同 schema 在编译期嵌入，单个二进制即可校验任意文档。
+`rvbench auth login` runs the GitHub device flow (or `--static <login>` for a local static provider) and exchanges the token with the manager. The session is stored per host in the credentials file (`%APPDATA%\rvbench\credentials`, otherwise `~/.config/rvbench/credentials`), written atomically and tightened to 0600 on POSIX. `auth status` shows the principal, the roles and a token prefix; `auth logout` revokes the session server-side (`--force` deletes the local section only).
+
+`rvbench worker manage` manages the manager-facing worker records: `create` (issues a one-time token, needs a logged-in user), `login` (claim flow: the manager issues a short code, the browser confirms it, the token is written to the file the worker service reads), `status` and `logout`.
+
+## Environment variables
+
+| Variable | Read by | Meaning |
+| --- | --- | --- |
+| `GH_TOKEN` / `GITHUB_TOKEN` | `init` | Token used to pull private GitHub tarballs |
+| `RVBENCH_REPO_ROOT` | `init` | Default checkout root for `--source local` |
+| `RVBENCH_TOKEN` | `auth`, `control` | Bearer token; takes precedence over the credentials file |
+| `RVBENCH_CLIENT_ID` | `auth login` | Overrides the built-in GitHub OAuth App client id |
+| `RVBENCH_WORKER_TOKEN` | `worker manage status` | Token the worker service reads |
+| `APPDATA` / `HOME` | `auth`, `worker manage` | Where the credentials and worker-token files live |
+
+clap's `env` feature is enabled in `Cargo.toml`, but no argument declares an environment-backed default today.
+
+## Offline validation
+
+No network access; the contract schemas are embedded at compile time (`include_str!` over `contracts/schemas/*.json`), so a single binary can validate any document.
 
 ```sh
 rvbench validate spec examples/hello-world/spec.json
@@ -85,34 +126,52 @@ rvbench digest examples/hello-world/spec.json
 rvbench digest examples/baseline/spec.json --baseline torch_abs
 ```
 
-`validate hidden` 针对评测集的 `spec.hidden.json`；公开仓不含隐藏定义，完整集随 `rvbench-official-suites` 开源。
+`validate hidden` checks a hidden-suite definition against the public `spec.json` it points at (`public_spec.path` must be relative and end in `spec.json`); this repository ships the hidden schema, not hidden case definitions. `validate results` also accepts `--hidden-spec`, which requires `--spec`.
 
-`validate spec|hidden` 的 `--require-ready` 在仍有 readiness blocker 时返回 2；合同合法与完成板上验证是两件事。
+`validate spec|hidden --require-ready` returns 2 while readiness blockers remain; a valid contract and a verified run on the board are two different things.
 
-## 库
+`digest --baseline <id>` prints the baseline entry's `implementation_sha256` and the digests of the cases it covers; the id must be one of the spec's `baseline.entries` (for example `torch_abs` in `examples/baseline/spec.json`).
 
-`rvbench_cli` 同时是 lib，供 `rvbench-tools` 复用同一套校验与 I/O：
+## Exit codes
 
-- `spec` / `results` / `baseline` / `hidden`：schema 与语义校验、readiness、摘要
-- `files`：原子写入
-- `control`：manager 的队列与集群接口
-- `worker`：直连单个 worker 的提交、查询、取消与能力读取
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Runtime or contract error: HTTP failure, invalid job file, invalid document, unknown baseline id |
+| 2 | `validate spec\|hidden --require-ready` with readiness blockers left; `control submit --legacy` with a runtime that has no legacy mapping; clap usage errors |
+| 3 | `worker submit --wait` reached a terminal state other than `done` |
 
-`json`（严格解析、canonical 序列化、SHA-256）来自 `rvbench-protocol`，与 manager / worker 共用同一实现。
+`control submit` / `control get --wait` poll to a terminal state as well, but always exit with 0.
 
-## 目录
+## Library
+
+`rvbench_cli` is also a library, so tools can reuse the same validation and I/O:
+
+- `spec` / `results` / `baseline` / `hidden`: schema and semantic validation, readiness, digests
+- `files`: atomic writes
+- `control`: the manager's queue and cluster endpoints
+- `worker` / `worker_cmd`: direct-to-worker submit, query, cancel and capabilities, plus the manager-facing worker records
+- `auth`: login, status, logout and the local credentials file
+- `init`: the scaffolding generator
+- `cli`: the clap definitions shared by both bin targets
+
+`json` (strict parsing, canonical serialization, SHA-256) comes from `rvbench-protocol` and is shared with manager / worker.
+
+## Layout
 
 ```
 rvbench-cli/
-├── src/                  lib + bin 源码
-├── tests/                合同回归（parity / baseline / commands / contracts）
-├── contracts/            主仓合同副本：schemas 编译期嵌入，api/openapi.json 供逐字节比对
-└── examples/             hello-world 与 baseline 冒烟样例
+├── src/                  lib + bin sources (one lib, two bin entry points)
+├── tests/                contract regressions (parity / baseline / commands / contracts / init / runtime / worker)
+├── contracts/            copy of the main repo's contracts: schemas embedded at compile time, api/openapi.json compared byte for byte
+├── examples/             hello-world and baseline smoke samples
+└── .github/workflows/    CI: fmt / test / clippy plus contract validation, on Linux and Windows
 ```
 
-`contracts/` 与 `examples/` 是主仓的只读副本，正本在主仓 `contracts/` 与 `examples/`，用主仓的 `python tools/sync_cli.py <本仓检出>` 单向同步，不要在本仓直接改。
+`contracts/` is a read-only copy of the main repo's `contracts/`: the canonical copy lives in the main repo, and changes are synced from there with the main repo's `python tools/sync_cli.py <checkout of this repo>` (that script lives in the main repo, not here). `tests/contracts.rs` keeps the copy byte-identical to `rvbench-protocol::SPEC` and LF-only.
 
-## 版本关系
+## Version relationships
 
-- `rvbench-protocol` 以 git 依赖固定 rev；改协议须先推协议仓，再更新本仓 `Cargo.toml` 的 rev 与 `Cargo.lock`。
-- 主仓 `rvbench-tools` 以 git 依赖固定本仓 rev；改 CLI 公共 API 后须在主仓同步 rev。
+- `rvbench-protocol` is a git dependency pinned to rev `5a8d93872938c1b89ad50cb8e431c5918c27062b` of `https://github.com/rvbench/rvbench-core-rust.git`. Changing the protocol means pushing the protocol repository first, then updating the rev in `Cargo.toml` and `Cargo.lock` here.
+- The contract copy in `contracts/` must stay byte-identical to `rvbench-protocol::SPEC` (`tests/contracts.rs`): change the contract in the main repo, sync it, regenerate the protocol types, then bump the rev.
+- This repository's own history starts with the split from the main repo on 2026-10-19 (commit `31a43fc`).
