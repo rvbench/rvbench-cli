@@ -201,6 +201,12 @@ pub fn job_summary(record: &Value) -> String {
                 parts.push(format!("speedup {speedup:.2}x"));
             }
             lines.push(format!("performance  {}", parts.join(" | ")));
+        } else if let Some(samples) = samples {
+            // 1.5.0 的 worker 只上报 samples_ms，没有聚合 median。
+            // 这里不替它算：聚合只应在权威处（L1）做一次，否则又是第二份真相。
+            lines.push(format!(
+                "performance  not aggregated (worker 未提供 median_ms；samples={samples})"
+            ));
         }
     }
 
@@ -277,27 +283,43 @@ pub fn hardware_lines(record: &Value) -> Vec<String> {
             "stall_ratio",
             "core_busy",
         ] {
-            if let Some(metric) = values.get(key)
-                && !metric.is_null()
-            {
-                let status = metric.get("status").and_then(Value::as_str).unwrap_or("ok");
-                if status == "ok" {
-                    let value = metric
-                        .get("value")
-                        .map(number)
-                        .unwrap_or_else(|| "—".to_string());
-                    parts.push(format!("{key}={value}"));
-                } else {
-                    let reason = metric
-                        .get("reason")
-                        .and_then(Value::as_str)
-                        .unwrap_or(status);
-                    parts.push(format!("{key}={status}({reason})"));
+            let Some(metric) = values.get(key) else {
+                continue;
+            };
+            if metric.is_null() {
+                // 1.5.0 的扁平派生块用 null 表示"本簇算不出来"，不要渲染成 0。
+                parts.push(format!("{key}=unsupported"));
+                continue;
+            }
+            // 两种形状都支持：新契约的 {status,value,reason} 与 1.5.0 的裸数字。
+            match metric {
+                Value::Object(_) => {
+                    let status = metric.get("status").and_then(Value::as_str).unwrap_or("ok");
+                    if status == "ok" {
+                        let value = metric
+                            .get("value")
+                            .map(number)
+                            .unwrap_or_else(|| "—".to_string());
+                        let quirk = metric.get("quirk").and_then(Value::as_str);
+                        match quirk {
+                            Some(quirk) => parts.push(format!("{key}={value}(quirk:{quirk})")),
+                            None => parts.push(format!("{key}={value}")),
+                        }
+                    } else {
+                        let reason = metric
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or(status);
+                        parts.push(format!("{key}={status}({reason})"));
+                    }
                 }
+                other => parts.push(format!("{key}={}", number(other))),
             }
         }
         if parts.is_empty() {
-            lines.push(format!("             [{id}] —"));
+            lines.push(format!(
+                "             [{id}] 未上报派生指标（只有原始计数）"
+            ));
         } else {
             lines.push(format!("             [{id}] {}", parts.join(", ")));
         }
@@ -323,7 +345,16 @@ pub fn hardware_lines(record: &Value) -> Vec<String> {
     }
 
     if let Some(reason) = hardware.get("reason").and_then(Value::as_str) {
-        lines.push(format!("             degraded: {reason}"));
+        // 1.5.0 把"逐簇绑定说明"塞在 reason 里（`pass_clusters=...`）。
+        // 那不是降级原因，是 2.0 契约里要拆出去的 cluster_notes，照实标注。
+        if reason.starts_with("pass_clusters=") {
+            lines.push(format!(
+                "             binding: {}（1.5.0 的 pass_clusters，2.0 应拆成 cluster_notes）",
+                reason.trim_start_matches("pass_clusters=")
+            ));
+        } else {
+            lines.push(format!("             degraded: {reason}"));
+        }
     }
     lines
 }

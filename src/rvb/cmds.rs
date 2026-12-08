@@ -1216,17 +1216,37 @@ fn preflight_checks(request: &Value, capabilities: Option<&Value>) -> (Vec<Value
     (checks, blockers)
 }
 
+/// 预检的输入既可以是现成的 `JobRequest` JSON，也可以是候选源码
+/// （与 `rvb run` 同一套参数）。按扩展名区分：源码文件走 run 的构造路径。
+fn is_source_file(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "c" | "h" | "cpp" | "cc" | "cxx" | "py" | "mlir"
+    )
+}
+
 fn preflight(args: &PreflightArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
-    let mut request = if let Some(file) = &args.file {
-        let value = crate::load_json(file).map_err(|error| {
-            Failure::usage("JOB_READ", format!("读取 {} 失败：{error}", file.display()))
-        })?;
-        match value.get("request") {
-            Some(inner) => inner.clone(),
-            None => value,
+    let mut request = match &args.file {
+        Some(file) if is_source_file(file) => {
+            let runtime = args.job.runtime.clone().unwrap_or_default();
+            let text = read_source(file)?;
+            let inferred = infer_source_kind(file, &runtime);
+            build_request(&args.job, Some((&text, inferred)))?
         }
-    } else {
-        build_request(&args.job, None)?
+        Some(file) => {
+            let value = crate::load_json(file).map_err(|error| {
+                Failure::usage("JOB_READ", format!("读取 {} 失败：{error}", file.display()))
+            })?;
+            match value.get("request") {
+                Some(inner) => inner.clone(),
+                None => value,
+            }
+        }
+        None => build_request(&args.job, None)?,
     };
     let capabilities = fill_backend(http, &mut request)?;
     let (checks, blockers) = preflight_checks(&request, capabilities.as_ref());

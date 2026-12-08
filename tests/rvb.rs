@@ -422,6 +422,50 @@ fn preflight_blocks_a_backend_mismatch() {
 }
 
 #[test]
+fn preflight_accepts_a_source_file_like_run() {
+    // 与 `rvb run` 同一套参数：positional 是可执行源码，不是 JobRequest JSON。
+    let stub = Stub::start(
+        vec![
+            ("/healthz", 200, HEALTHZ.to_string()),
+            ("/capabilities", 200, CAPABILITIES.to_string()),
+        ],
+        2,
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("add.py");
+    std::fs::write(&source, "def candidate(a, b):\n    return a + b\n").unwrap();
+    let output = rvb()
+        .args(["--base", &stub.url, "--json", "preflight"])
+        .arg(&source)
+        .args([
+            "--runtime",
+            "triton",
+            "--op",
+            "add",
+            "--shape",
+            "1048576",
+            "--kind",
+            "performance",
+        ])
+        .output()
+        .unwrap();
+    let _ = stub.join();
+    assert!(output.status.success(), "{output:?}\n{}", stderr_of(&output));
+    let body: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).unwrap();
+    assert_eq!(body["blockers"], 0, "{body}");
+    let checks = body["checks"].as_array().unwrap();
+    let source_kind = checks
+        .iter()
+        .find(|check| check["id"] == "source_kind")
+        .expect("源码文件必须推出 source_kind");
+    assert_eq!(source_kind["ok"], true);
+    assert!(
+        source_kind["detail"].as_str().unwrap().contains("triton"),
+        "{source_kind}"
+    );
+}
+
+#[test]
 fn context_round_trip_uses_an_isolated_config_file() {
     let temp = tempfile::tempdir().unwrap();
     let config = temp.path().join("rvbench").join("config.json");
