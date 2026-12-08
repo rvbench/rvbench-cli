@@ -232,6 +232,97 @@ pub fn job_summary(record: &Value) -> String {
     lines.join("\n")
 }
 
+/// L1 `metrics.hw_summary`（2.0 契约形状：`by_cluster` + 字段级 status）。
+///
+/// 与 [`hardware_lines`] 的区别：那个读 1.5.0 的 `evaluation.hardware`，
+/// 这个读 `result.json` 里已经规范化过的分簇结构。
+pub fn hardware_lines_value(hw: &Value) -> Vec<String> {
+    if !hw.get("captured").and_then(Value::as_bool).unwrap_or(false) {
+        let reason = hw
+            .get("degradation_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("trace off");
+        return vec![format!("hardware     not captured ({reason})")];
+    }
+    let mut lines = Vec::new();
+    let primary = hw
+        .get("primary_cluster")
+        .and_then(Value::as_str)
+        .unwrap_or("—");
+    let roi = match hw.get("roi_gated").and_then(Value::as_bool) {
+        Some(true) => "roi_gated=true",
+        Some(false) => "roi_gated=false（含非算子开销）",
+        None => "roi_gated=—",
+    };
+    lines.push(format!("hardware     [primary {primary} · {roi}]"));
+
+    let Some(clusters) = hw.get("by_cluster").and_then(Value::as_object) else {
+        return lines;
+    };
+    for (cluster, entry) in clusters {
+        let stability = entry
+            .get("stability")
+            .and_then(Value::as_str)
+            .unwrap_or("—");
+        let cpus = entry.get("cpus").and_then(Value::as_str).unwrap_or("");
+        let markers = entry
+            .get("physical_clusters")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.get("id").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .unwrap_or_default();
+        let suffix = if markers.is_empty() {
+            String::new()
+        } else {
+            format!(" · phys {markers}")
+        };
+        let metrics = entry.get("metrics").and_then(Value::as_object);
+        let mut parts = Vec::new();
+        for key in [
+            "ipc",
+            "l1d_miss_rate",
+            "branch_miss_rate",
+            "stall_ratio",
+            "core_busy",
+        ] {
+            let Some(metric) = metrics.and_then(|metrics| metrics.get(key)) else {
+                continue;
+            };
+            let status = metric.get("status").and_then(Value::as_str).unwrap_or("ok");
+            if status == "ok" {
+                let value = metric
+                    .get("value")
+                    .map(number)
+                    .unwrap_or_else(|| "—".to_string());
+                match metric.get("quirk").and_then(Value::as_str) {
+                    Some(quirk) => parts.push(format!("{key}={value}(quirk:{quirk})")),
+                    None => parts.push(format!("{key}={value}")),
+                }
+            } else {
+                let reason = metric
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or(status);
+                parts.push(format!("{key}={status}({reason})"));
+            }
+        }
+        let body = if parts.is_empty() {
+            "未上报派生指标".to_string()
+        } else {
+            parts.join(", ")
+        };
+        lines.push(format!(
+            "             [{cluster} · {stability}, {cpus}{suffix}] {body}"
+        ));
+    }
+    lines
+}
+
 /// 硬件段落：严格按簇分栏，绝不跨簇混排。
 pub fn hardware_lines(record: &Value) -> Vec<String> {
     let Some(hardware) = record

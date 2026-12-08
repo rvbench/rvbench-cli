@@ -123,6 +123,8 @@ pub enum Command {
     Explain { key: String },
     /// L2 结构化报告（需要 2.0 反馈契约）。
     Report { job_id: String },
+    /// L1 不可变存证（result.json：成绩、指纹、分簇硬件）。
+    Result { job_id: String },
     /// L3 分阶段日志（需要 2.0 反馈契约）。
     Logs(LogsArgs),
     /// 发起回放（需要 2.0 反馈契约）。

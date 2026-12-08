@@ -450,7 +450,11 @@ fn preflight_accepts_a_source_file_like_run() {
         .output()
         .unwrap();
     let _ = stub.join();
-    assert!(output.status.success(), "{output:?}\n{}", stderr_of(&output));
+    assert!(
+        output.status.success(),
+        "{output:?}\n{}",
+        stderr_of(&output)
+    );
     let body: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).unwrap();
     assert_eq!(body["blockers"], 0, "{body}");
     let checks = body["checks"].as_array().unwrap();

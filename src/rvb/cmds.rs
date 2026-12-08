@@ -49,6 +49,7 @@ fn dispatch_remote(command: &Command, http: &Http, fmt: Fmt) -> Outcome<i32> {
         Command::Hw { job_id } => hw(job_id, http, fmt),
         Command::Flags { action } => flags(action, http, fmt),
         Command::Report { job_id } => report(job_id, http, fmt),
+        Command::Result { job_id } => result(job_id, http, fmt),
         Command::Logs(args) => logs(args, http, fmt),
         Command::Replay(args) => replay(args, http, fmt),
         Command::Compare {
@@ -1825,6 +1826,75 @@ fn not_yet(what: &str) -> Failure {
     )
     .with_hint("worker/manager 侧落地 GET /jobs/{id}/report|logs 后本命令自动生效；现在可以用 `rvb get` 与 `rvb hw`")
     .retryable(false)
+}
+
+/// L1：只读不可变存证。人类视图只挑"存证要点"，完整结构走 `--json`。
+fn result(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
+    match http.get_stage(&format!("/jobs/{job_id}/result"), "result") {
+        Ok(value) => {
+            let payload = json!({"ok": true, "job_id": job_id, "result": value});
+            emit(fmt, &payload, || {
+                let verdict = value.get("verdict").cloned().unwrap_or(Value::Null);
+                let metrics = value.get("metrics").cloned().unwrap_or(Value::Null);
+                let fingerprint = value
+                    .get("environment_fingerprint")
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let candidate = metrics.get("candidate_ms").cloned().unwrap_or(Value::Null);
+                let mut lines = Vec::new();
+                lines.push(format!(
+                    "verdict      {}{}",
+                    render::string_of(&verdict, "state").unwrap_or("—"),
+                    match verdict.get("leaderboard_eligible").and_then(Value::as_bool) {
+                        Some(true) => " · leaderboard eligible",
+                        Some(false) => " · NOT eligible",
+                        None => "",
+                    }
+                ));
+                if let Some(median) = candidate.get("median").and_then(Value::as_f64) {
+                    lines.push(format!(
+                        "candidate    median {median:.3} ms ({} samples, cv {})",
+                        candidate
+                            .get("samples")
+                            .and_then(Value::as_array)
+                            .map(Vec::len)
+                            .unwrap_or(0),
+                        render::number(candidate.get("cv").unwrap_or(&Value::Null))
+                    ));
+                }
+                if let Some(reference) = metrics.get("reference_ms").filter(|v| !v.is_null()) {
+                    lines.push(format!(
+                        "reference    {} median {} ms",
+                        render::string_of(reference, "reference").unwrap_or("—"),
+                        render::number(reference.get("median").unwrap_or(&Value::Null))
+                    ));
+                }
+                if let Some(speedup) = metrics.get("speedup").and_then(Value::as_f64) {
+                    lines.push(format!("speedup      {speedup:.2}x"));
+                }
+                lines.push(format!(
+                    "target       {} · {}@{} · {}",
+                    render::string_of(&fingerprint, "board_id").unwrap_or("—"),
+                    fingerprint
+                        .get("runtime")
+                        .and_then(|runtime| runtime.get("id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("—"),
+                    fingerprint
+                        .get("runtime")
+                        .and_then(|runtime| runtime.get("version"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("—"),
+                    render::string_of(&fingerprint, "env_id").unwrap_or("—")
+                ));
+                let hw = metrics.get("hw_summary").cloned().unwrap_or(Value::Null);
+                lines.extend(render::hardware_lines_value(&hw));
+                lines.join("\n")
+            })
+        }
+        Err(failure) if failure.code == "HTTP_404" => Err(not_yet("rvb result")),
+        Err(failure) => Err(failure),
+    }
 }
 
 fn report(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
