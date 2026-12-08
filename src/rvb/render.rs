@@ -299,11 +299,10 @@ pub fn hardware_lines_value(hw: &Value) -> Vec<String> {
                     .get("value")
                     .map(number)
                     .unwrap_or_else(|| "—".to_string());
-                match metric.get("quirk").and_then(Value::as_str) {
-                    Some(quirk) => parts.push(format!("{key}={value}(quirk:{quirk})")),
-                    None => parts.push(format!("{key}={value}")),
-                }
+                parts.push(format!("{key}={value}"));
             } else {
+                // unsupported / unavailable / insufficient 一律灰显并给 reason，
+                // 绝不把"读数不可信"渲染成 0。
                 let reason = metric
                     .get("reason")
                     .and_then(Value::as_str)
@@ -379,7 +378,7 @@ pub fn hardware_lines(record: &Value) -> Vec<String> {
             };
             if metric.is_null() {
                 // 1.5.0 的扁平派生块用 null 表示"本簇算不出来"，不要渲染成 0。
-                parts.push(format!("{key}=unsupported"));
+                parts.push(format!("{key}=insufficient"));
                 continue;
             }
             // 两种形状都支持：新契约的 {status,value,reason} 与 1.5.0 的裸数字。
@@ -391,11 +390,7 @@ pub fn hardware_lines(record: &Value) -> Vec<String> {
                             .get("value")
                             .map(number)
                             .unwrap_or_else(|| "—".to_string());
-                        let quirk = metric.get("quirk").and_then(Value::as_str);
-                        match quirk {
-                            Some(quirk) => parts.push(format!("{key}={value}(quirk:{quirk})")),
-                            None => parts.push(format!("{key}={value}")),
-                        }
+                        parts.push(format!("{key}={value}"));
                     } else {
                         let reason = metric
                             .get("reason")
