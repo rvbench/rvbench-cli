@@ -14,7 +14,7 @@ pub enum Action {
         direct: bool,
         #[arg(long)]
         wait: bool,
-        /// Runtime id, optionally pinned: `spacemit-triton` or `spacemit-triton@0.3`.
+        /// Runtime id, optionally pinned: `triton` or `triton@0.3.1`.
         #[arg(long, value_name = "ID[@VER]", value_parser = runtime_ref)]
         runtime: Option<String>,
         /// Source dialect of `source`; requires `--runtime`.
@@ -22,8 +22,7 @@ pub enum Action {
             long,
             value_name = "c|python|triton|mlir",
             value_parser = ["c", "python", "triton", "mlir"],
-            requires = "runtime",
-            conflicts_with = "legacy"
+            requires = "runtime"
         )]
         source_kind: Option<String>,
         /// Candidate entry symbol; requires `--runtime`.
@@ -31,13 +30,9 @@ pub enum Action {
             long,
             value_name = "SYMBOL",
             value_parser = entry_symbol,
-            requires = "runtime",
-            conflicts_with = "legacy"
+            requires = "runtime"
         )]
         entry: Option<String>,
-        /// Write the deprecated `implementation` field instead of the new `runtime`.
-        #[arg(long)]
-        legacy: bool,
     },
     Get {
         job_id: String,
@@ -160,15 +155,8 @@ fn entry_symbol(value: &str) -> Result<String, String> {
     }
 }
 
-/// 旧字段 `implementation` 只能由两个已知 runtime id 反推，其余一律不猜。
-fn legacy_implementation(runtime: &str) -> Option<&'static str> {
-    match rvbench_protocol::split_runtime_ref(runtime).0 {
-        rvbench_protocol::RUNTIME_EP => Some("native-c"),
-        rvbench_protocol::RUNTIME_TRITON => Some("triton"),
-        _ => None,
-    }
-}
-
+/// manager 控制面。契约 1.5.0 起 `implementation` 已从 wire 删除，
+/// `--legacy` / `spacemit-ep` 的旧映射一并移除：请求只认 `runtime` + `source_kind` + `entry`。
 pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
     let base = base
         .unwrap_or("http://127.0.0.1:18800")
@@ -184,36 +172,21 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             runtime,
             source_kind,
             entry,
-            legacy,
         } => {
             let mut value: Value = crate::load_json(file)?;
             if let Some(runtime) = runtime {
-                if *legacy {
-                    let Some(implementation) = legacy_implementation(runtime) else {
-                        eprintln!(
-                            "--legacy 无法把 runtime `{runtime}` 反推为 implementation；\
-                             只有 {} 与 {} 有旧写法",
-                            rvbench_protocol::RUNTIME_EP,
-                            rvbench_protocol::RUNTIME_TRITON
-                        );
-                        return Ok(2);
-                    };
-                    // 旧写法只带 implementation，同一份文件里残留的新字段一并去掉。
-                    if let Some(object) = value.as_object_mut() {
-                        object.remove("runtime");
-                        object.remove("source_kind");
-                        object.remove("entry");
-                    }
-                    value["implementation"] = json!(implementation);
-                } else {
-                    value["runtime"] = json!(runtime);
-                    if let Some(source_kind) = source_kind {
-                        value["source_kind"] = json!(source_kind);
-                    }
-                    if let Some(entry) = entry {
-                        value["entry"] = json!(entry);
-                    }
+                value["runtime"] = json!(runtime);
+                if let Some(source_kind) = source_kind {
+                    value["source_kind"] = json!(source_kind);
                 }
+                if let Some(entry) = entry {
+                    value["entry"] = json!(entry);
+                }
+            }
+            // 1.5.0 明确拒绝未知属性：旧文件里残留的 implementation 直接清掉，
+            // 避免"升级后同一份 job.json 突然 400"。
+            if let Some(object) = value.as_object_mut() {
+                object.remove("implementation");
             }
             validate("JobRequest", &value)?;
             let request: JobRequest = serde_json::from_value(value.clone())?;

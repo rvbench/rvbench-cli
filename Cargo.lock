@@ -1539,7 +1539,7 @@ dependencies = [
  "flate2",
  "jsonschema",
  "reqwest",
- "rvbench-protocol",
+ "rvbench-worker-contract",
  "serde",
  "serde_json",
  "tar",
@@ -1548,9 +1548,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "rvbench-protocol"
+name = "rvbench-worker-contract"
 version = "0.1.0"
-source = "git+https://github.com/rvbench/rvbench-core-rust.git?rev=5a8d93872938c1b89ad50cb8e431c5918c27062b#5a8d93872938c1b89ad50cb8e431c5918c27062b"
+source = "git+https://github.com/rvbench/rvbench-worker-core.git?rev=7123ec4dae9de1e5de4722e14a98290012346af8#7123ec4dae9de1e5de4722e14a98290012346af8"
 dependencies = [
  "anyhow",
  "axum",

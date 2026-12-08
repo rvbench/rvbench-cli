@@ -92,7 +92,10 @@ pub fn save_credentials(c: &Credentials) -> Result<()> {
     Ok(())
 }
 pub fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }
 /// `--base` URL 的 authority（host[:port]）作为凭据段 key。
 pub fn host_key(base: &str) -> Result<String> {
@@ -150,8 +153,12 @@ fn device_flow(client_id: &str) -> Result<String> {
         .send()?
         .error_for_status()?
         .json()?;
-    let user_code = challenge["user_code"].as_str().context("device flow: no user_code")?;
-    let device_code = challenge["device_code"].as_str().context("device flow: no device_code")?;
+    let user_code = challenge["user_code"]
+        .as_str()
+        .context("device flow: no user_code")?;
+    let device_code = challenge["device_code"]
+        .as_str()
+        .context("device flow: no device_code")?;
     let verification = challenge["verification_uri"]
         .as_str()
         .unwrap_or("https://github.com/login/device");
@@ -162,7 +169,11 @@ fn device_flow(client_id: &str) -> Result<String> {
         let r: Value = http
             .post(DEVICE_TOKEN_URL)
             .header("Accept", "application/json")
-            .form(&[("client_id", client_id), ("device_code", device_code), ("grant_type", "urn:ietf:params:oauth:grant-type:device_code")])
+            .form(&[
+                ("client_id", client_id),
+                ("device_code", device_code),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ])
             .send()?
             .error_for_status()?
             .json()?;
@@ -171,7 +182,7 @@ fn device_flow(client_id: &str) -> Result<String> {
                 return r["access_token"]
                     .as_str()
                     .map(str::to_string)
-                    .context("device flow: no access_token")
+                    .context("device flow: no access_token");
             }
             Some("authorization_pending") => continue,
             Some("slow_down") => {
@@ -218,11 +229,17 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
             .map(|d| d.timestamp())
             .unwrap_or(0);
             let entry = AuthEntry {
-                token: value["token"].as_str().context("exchange: no token")?.to_string(),
+                token: value["token"]
+                    .as_str()
+                    .context("exchange: no token")?
+                    .to_string(),
                 expires_at,
                 refresh_token: None,
                 sub: value["principal"]["sub"].as_str().unwrap_or("").to_string(),
-                login: value["principal"]["login"].as_str().unwrap_or("").to_string(),
+                login: value["principal"]["login"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string(),
                 base_url: base_url.clone(),
                 client: format!("rvbench-cli/{}", env!("CARGO_PKG_VERSION")),
                 login_at: now(),
@@ -237,7 +254,11 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
             println!("host          {base_url}");
             println!("user          {} ({})", entry.login, entry.sub);
             println!("roles         {}", roles.join(", "));
-            println!("user token    {}   expires {}", prefix(&entry.token), value["expires_at"].as_str().unwrap_or("?"));
+            println!(
+                "user token    {}   expires {}",
+                prefix(&entry.token),
+                value["expires_at"].as_str().unwrap_or("?")
+            );
             println!("token source  file");
             Ok(())
         }
@@ -251,7 +272,10 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
                 && e.expires_at > 0
                 && e.expires_at < now()
             {
-                println!("token 已过期（{}），请重新 rvbench auth login", value_date(e.expires_at));
+                println!(
+                    "token 已过期（{}），请重新 rvbench auth login",
+                    value_date(e.expires_at)
+                );
             }
             let http = http()?;
             let response = http
@@ -272,7 +296,10 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
                 .map(|a| a.iter().filter_map(|r| r.as_str()).collect())
                 .unwrap_or_default();
             println!("roles         {}", roles.join(", "));
-            println!("permissions   {}", value["permissions"].as_array().map(Vec::len).unwrap_or(0));
+            println!(
+                "permissions   {}",
+                value["permissions"].as_array().map(Vec::len).unwrap_or(0)
+            );
             println!("token         {}   source {source}", prefix(&token));
             println!(
                 "expires       {}",
@@ -305,10 +332,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
                         error_message(&value, status)
                     );
                 }
-                Err(e) => ensure!(
-                    *force,
-                    "manager 不可达（{e}）；重试或 --force 仅删本地"
-                ),
+                Err(e) => ensure!(*force, "manager 不可达（{e}）；重试或 --force 仅删本地"),
             }
             credentials.auths.remove(&key);
             save_credentials(&credentials)?;
@@ -349,11 +373,19 @@ mod tests {
     }
     #[test]
     fn two_hosts_coexist_and_base_selects_the_right_one() {
-        assert_eq!(host_key("http://127.0.0.1:18800").unwrap(), "127.0.0.1:18800");
-        assert_eq!(host_key("https://rvbench.hk.c4y.dev").unwrap(), "rvbench.hk.c4y.dev");
+        assert_eq!(
+            host_key("http://127.0.0.1:18800").unwrap(),
+            "127.0.0.1:18800"
+        );
+        assert_eq!(
+            host_key("https://rvbench.hk.c4y.dev").unwrap(),
+            "rvbench.hk.c4y.dev"
+        );
         let mut c = Credentials::default();
-        c.auths.insert("127.0.0.1:18800".into(), entry("alice", "rvb_local"));
-        c.auths.insert("rvbench.hk.c4y.dev".into(), entry("c4y", "rvb_prod"));
+        c.auths
+            .insert("127.0.0.1:18800".into(), entry("alice", "rvb_local"));
+        c.auths
+            .insert("rvbench.hk.c4y.dev".into(), entry("c4y", "rvb_prod"));
         assert_eq!(c.auths["127.0.0.1:18800"].login, "alice");
         assert_eq!(c.auths["rvbench.hk.c4y.dev"].login, "c4y");
     }
@@ -365,8 +397,7 @@ mod tests {
         unsafe { std::env::set_var("APPDATA", dir.path()) };
         let mut c = Credentials::default();
         c.auths.insert("h".into(), entry("alice", "rvb_x"));
-        c.workers
-            .insert("h".into(), json!({"worker_id": "k3-1"}));
+        c.workers.insert("h".into(), json!({"worker_id": "k3-1"}));
         save_credentials(&c).unwrap();
         let loaded = load_credentials();
         assert_eq!(loaded, c, "workers 段在覆写 auths 后必须原样保留");

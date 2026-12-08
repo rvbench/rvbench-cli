@@ -62,7 +62,10 @@ pub struct WorkerEntry {
     pub login_at: i64,
 }
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }
 fn http() -> Result<reqwest::blocking::Client> {
     Ok(reqwest::blocking::Client::builder()
@@ -76,15 +79,17 @@ fn err_message(v: &Value, status: reqwest::StatusCode) -> String {
     } else {
         v["error"].as_str().unwrap_or("").to_string()
     };
-    if msg.is_empty() { format!("HTTP {status}") } else { format!("HTTP {status}: {msg}") }
+    if msg.is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("HTTP {status}: {msg}")
+    }
 }
 fn read_workers() -> std::collections::BTreeMap<String, WorkerEntry> {
-    serde_json::from_str(
-        &std::fs::read_to_string(auth::credentials_path()).unwrap_or_default(),
-    )
-    .ok()
-    .and_then(|v: Value| serde_json::from_value(v["workers"].clone()).ok())
-    .unwrap_or_default()
+    serde_json::from_str(&std::fs::read_to_string(auth::credentials_path()).unwrap_or_default())
+        .ok()
+        .and_then(|v: Value| serde_json::from_value(v["workers"].clone()).ok())
+        .unwrap_or_default()
 }
 fn write_workers(map: &std::collections::BTreeMap<String, WorkerEntry>) -> Result<()> {
     let mut c = auth::load_credentials();
@@ -107,17 +112,34 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             let response = http()?
                 .post(format!("{base}/workers"))
                 .bearer_auth(token)
-                .json(&json!({"worker_id": id, "visibility": if *public {"public"} else {"private"}}))
+                .json(
+                    &json!({"worker_id": id, "visibility": if *public {"public"} else {"private"}}),
+                )
                 .send()?;
             let status = response.status();
             let v: Value = response.json()?;
             ensure!(status.is_success(), "{}", err_message(&v, status));
             let created = &v["worker"];
-            println!("worker_id   {}", created["worker_id"].as_str().unwrap_or(id));
-            println!("owner       {} ({})", created["owner"]["login"].as_str().unwrap_or("?"), created["owner"]["sub"].as_str().unwrap_or("?"));
-            println!("visibility  {}", created["visibility"].as_str().unwrap_or("?"));
-            println!("token       {}（只显示这一次）", v["token"]["token"].as_str().unwrap_or("?"));
-            println!("下一步      把 token 配到板子：RVBENCH_WORKER_TOKEN 或 ~/.config/rvbench/worker-token（0600）");
+            println!(
+                "worker_id   {}",
+                created["worker_id"].as_str().unwrap_or(id)
+            );
+            println!(
+                "owner       {} ({})",
+                created["owner"]["login"].as_str().unwrap_or("?"),
+                created["owner"]["sub"].as_str().unwrap_or("?")
+            );
+            println!(
+                "visibility  {}",
+                created["visibility"].as_str().unwrap_or("?")
+            );
+            println!(
+                "token       {}（只显示这一次）",
+                v["token"]["token"].as_str().unwrap_or("?")
+            );
+            println!(
+                "下一步      把 token 配到板子：RVBENCH_WORKER_TOKEN 或 ~/.config/rvbench/worker-token（0600）"
+            );
             let mut map = read_workers();
             map.insert(
                 key.clone(),
@@ -133,7 +155,12 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             write_workers(&map)?;
             Ok(0)
         }
-        Action::Login { worker_id, board_id, backend, kinds } => {
+        Action::Login {
+            worker_id,
+            board_id,
+            backend,
+            kinds,
+        } => {
             let client = http()?;
             let begin: Value = client
                 .post(format!("{base}/cluster/workers/claim"))
@@ -156,7 +183,10 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
                     202 => continue,
                     200 => break r.json::<Value>()?,
                     410 => bail!("认领被拒绝或已过期；重新运行 worker login"),
-                    429 => { interval = (interval + 5).min(30); continue; }
+                    429 => {
+                        interval = (interval + 5).min(30);
+                        continue;
+                    }
                     s => bail!("轮询异常 HTTP {s}"),
                 }
             };
@@ -167,18 +197,24 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
                 .to_string();
             // 记入 credentials.workers，并写到 worker 服务读取的 worker-token 文件。
             let mut map = read_workers();
-            map.insert(key.clone(), WorkerEntry {
-                worker_id: worker_id.clone(),
-                token: token.clone(),
-                expires_at: None,
-                visibility: "private".into(),
-                owner: String::new(),
-                login_at: now(),
-            });
+            map.insert(
+                key.clone(),
+                WorkerEntry {
+                    worker_id: worker_id.clone(),
+                    token: token.clone(),
+                    expires_at: None,
+                    visibility: "private".into(),
+                    owner: String::new(),
+                    login_at: now(),
+                },
+            );
             write_workers(&map)?;
             store_worker_token(&token)?;
             println!("worker      {worker_id}（{board_id}）");
-            println!("token       {}（已写入 credentials 与 worker-token 文件）", prefix(&token));
+            println!(
+                "token       {}（已写入 credentials 与 worker-token 文件）",
+                prefix(&token)
+            );
             println!("token file  {}", worker_token_path().display());
             Ok(0)
         }
@@ -186,7 +222,9 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             let map = read_workers();
             let wid = match id {
                 Some(w) => w.clone(),
-                None => map.get(&key).map(|e| e.worker_id.clone())
+                None => map
+                    .get(&key)
+                    .map(|e| e.worker_id.clone())
                     .context("没有 --id，且本 host 无 worker 记录（先 worker login）")?,
             };
             let mut req = http()?.get(format!("{base}/workers/{wid}"));
@@ -199,9 +237,17 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             ensure!(status.is_success(), "{}", err_message(&v, status));
             println!("host        {base}");
             println!("worker_id   {}", v["worker_id"].as_str().unwrap_or(&wid));
-            println!("owner       {} ({})", v["owner"]["login"].as_str().unwrap_or("?"), v["owner"]["sub"].as_str().unwrap_or("?"));
+            println!(
+                "owner       {} ({})",
+                v["owner"]["login"].as_str().unwrap_or("?"),
+                v["owner"]["sub"].as_str().unwrap_or("?")
+            );
             println!("visibility  {}", v["visibility"].as_str().unwrap_or("?"));
-            println!("status      {}（last_seen {}）", v["status"].as_str().unwrap_or("?"), v["last_seen"].as_str().unwrap_or("—"));
+            println!(
+                "status      {}（last_seen {}）",
+                v["status"].as_str().unwrap_or("?"),
+                v["last_seen"].as_str().unwrap_or("—")
+            );
             if let Some(e) = map.get(&key)
                 && !e.token.is_empty()
             {
@@ -216,7 +262,10 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             let Some(entry) = map.get(&key).cloned() else {
                 bail!("host {key} 没有本地 worker 记录");
             };
-            ensure!(!entry.worker_id.is_empty(), "本地记录缺 worker_id；手动 DELETE /workers/<id> 撤销");
+            ensure!(
+                !entry.worker_id.is_empty(),
+                "本地记录缺 worker_id；手动 DELETE /workers/<id> 撤销"
+            );
             if let Some((user, _)) = auth::resolve_token(base) {
                 let r = http()?
                     .delete(format!("{base}/workers/{}", entry.worker_id))
@@ -225,7 +274,10 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
                 if !r.status().is_success() && r.status().as_u16() != 404 && !*force {
                     let status = r.status();
                     let v: Value = r.json().unwrap_or(Value::Null);
-                    bail!("撤销失败（{}）；重试或 --force 仅删本地", err_message(&v, status));
+                    bail!(
+                        "撤销失败（{}）；重试或 --force 仅删本地",
+                        err_message(&v, status)
+                    );
                 }
             } else if !*force {
                 bail!("没有可用的用户登录（auth login）；或用 --force 仅删本地");
@@ -243,7 +295,9 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
 /// 与 worker 服务相同的 token 文件位置（worker login 双写：credentials + 此文件）。
 pub fn worker_token_path() -> std::path::PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
-        return std::path::PathBuf::from(appdata).join("rvbench").join("worker-token");
+        return std::path::PathBuf::from(appdata)
+            .join("rvbench")
+            .join("worker-token");
     }
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
@@ -294,10 +348,20 @@ mod tests {
         );
         auth::save_credentials(&c).unwrap();
         let mut w = std::collections::BTreeMap::new();
-        w.insert("h".into(), WorkerEntry { worker_id: "k3-1".into(), token: "rvbw_x".into(), ..Default::default() });
+        w.insert(
+            "h".into(),
+            WorkerEntry {
+                worker_id: "k3-1".into(),
+                token: "rvbw_x".into(),
+                ..Default::default()
+            },
+        );
         write_workers(&w).unwrap();
         let again = auth::load_credentials();
-        assert_eq!(again.auths["h"].token, "rvb_x", "writing workers must not clobber auths");
+        assert_eq!(
+            again.auths["h"].token, "rvb_x",
+            "writing workers must not clobber auths"
+        );
         assert_eq!(read_workers()["h"].worker_id, "k3-1");
         unsafe { std::env::remove_var("APPDATA") };
     }

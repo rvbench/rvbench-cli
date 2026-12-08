@@ -98,7 +98,12 @@ fn local_source_scaffolds_the_whole_hello_world_chain() {
     rvbench_protocol::validate("JobRequest", &job).unwrap();
     assert_eq!(job["op"], "add");
     assert_eq!(job["backend"], "k3");
-    assert_eq!(job["implementation"], "triton");
+    assert_eq!(job["runtime"], "triton");
+    assert_eq!(job["source_kind"], "triton");
+    assert!(
+        job.get("implementation").is_none(),
+        "契约 1.5.0 已删除 implementation：{job}"
+    );
     assert!(job["source"].as_str().unwrap().contains("def candidate"));
 
     let manifest = json(&env.join("rvbench.init.json"));

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "rvbench shared control protocol",
-    "version": "1.2.0",
-    "description": "Contract-first wire authority. Legacy endpoints are anonymous by default; user identity and authorization land via /auth/* (cookie rvb_session or Bearer rvb_…) with paths defined in rvbench-official-manager/contracts/openapi.yaml. Auth error bodies use AuthError; legacy errors stay {error: string}. 1.2.0 adds PhaseResult.hardware (HardwareMetrics/HwCounter/HwDerived/HwTopology/HwScope) and LeaderboardQuery.metric; every field is additive and older workers keep sending PhaseResult without it. 1.1.0 adds the runtime axis: JobRequest.runtime/source_kind/entry/suite/case, WorkerRegistration.contexts/runtimes/slots, RuntimeDecl/ExecutionContext/SlotDecl/RejectReason. implementation is deprecated and maps to spacemit-ep (native-c) or spacemit-triton (triton)."
+    "version": "1.5.0",
+    "description": "Contract-first wire authority. Legacy endpoints are anonymous by default; user identity and authorization land via /auth/* (cookie rvb_session or Bearer rvb_…) with paths defined in rvbench-official-manager/contracts/openapi.yaml. Auth error bodies use AuthError; legacy errors stay {error: string}. 1.2.0 adds PhaseResult.hardware (HardwareMetrics/HwCounter/HwDerived/HwTopology/HwScope) and LeaderboardQuery.metric; every field is additive and older workers keep sending PhaseResult without it. 1.1.0 adds the runtime axis: JobRequest.runtime/source_kind/entry/suite/case, WorkerRegistration.contexts/runtimes/slots, RuntimeDecl/ExecutionContext/SlotDecl/RejectReason. 1.4.0 (Track C / C4) removes the deprecated implementation axis entirely and unifies runtime ids to `llvm` / `triton` (one-shot switch: `spacemit-ep` -> `llvm`, `spacemit-triton` -> `triton`; no aliases, no dual-read, no history migration). 1.5.0 (T12 / D-T15) makes JobRequest.runtime required — there is no implicit default runtime any more, and a worker that does not declare runtimes[] is no longer supported (worker_supports_request is false for it); it removes RuntimeDecl.default; and it widens the mm op contract to shape rank 3 [M,K,N] (A=[M,K], B=[K,N], C=[M,N]) while rank 2 [M,K] stays valid and mv stays rank 2. The runtime protocol (rvbench-runtime/0.1.0-alpha, its 5 schemas, PROTOCOL, RESULT_SCHEMA) is unchanged."
   },
   "security": [],
   "paths": {},
@@ -26,18 +26,16 @@
       },
       "BackendId": {
         "type": "string",
-        "enum": [
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z0-9][a-z0-9-]*$",
+        "description": "worker backend identity. 1.3.0 opens this enum into a constrained string (PLAN v3 §9.1 option B): k1/k3 remain the historical values, new chips use <vendor>-<chip> (e.g. zhihe-a210, sophgo-sg2044).",
+        "examples": [
           "k3",
-          "k1"
+          "k1",
+          "zhihe-a210",
+          "sophgo-sg2044"
         ]
-      },
-      "KernelImplementation": {
-        "type": "string",
-        "enum": [
-          "native-c",
-          "triton"
-        ],
-        "description": "已废弃：改用 JobRequest.runtime。保留一年用于双向映射，k1 的 native-c 映射 spacemit-ep，k3 的 triton 映射 spacemit-triton。"
       },
       "DeliveryMode": {
         "type": "string",
@@ -70,9 +68,6 @@
       "JobRequest": {
         "type": "object",
         "properties": {
-          "implementation": {
-            "$ref": "#/components/schemas/KernelImplementation"
-          },
           "backend": {
             "$ref": "#/components/schemas/BackendId"
           },
@@ -167,10 +162,11 @@
           "seed",
           "warmup",
           "repetitions",
-          "timeout_secs"
+          "timeout_secs",
+          "runtime"
         ],
         "additionalProperties": false,
-        "description": "Canonical UTF-8 request is at most 2097152 bytes. source is additionally limited to 1048576 UTF-8 bytes. Assignment/event envelopes may contain the request twice."
+        "description": "Canonical UTF-8 request is at most 2097152 bytes. source is additionally limited to 1048576 UTF-8 bytes. Assignment/event envelopes may contain the request twice. 1.5.0: runtime is required (no backend default runtime). mm accepts shape rank 2 [M,K] (B=[K,K]) or rank 3 [M,K,N] (B=[K,N]); mv stays rank 2."
       },
       "Artifact": {
         "type": "object",
@@ -1318,9 +1314,6 @@
       "ResultEntry": {
         "type": "object",
         "properties": {
-          "implementation": {
-            "$ref": "#/components/schemas/KernelImplementation"
-          },
           "job_id": {
             "type": "string"
           },
@@ -1482,9 +1475,6 @@
       "RankingGroup": {
         "type": "object",
         "properties": {
-          "implementation": {
-            "$ref": "#/components/schemas/KernelImplementation"
-          },
           "group_id": {
             "type": "string"
           },
@@ -2381,7 +2371,7 @@
       "RuntimeName": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]{0,31}$",
-        "description": "Runtime provider 的稳定标识，不带版本。例：spacemit-ep / spacemit-triton / ruyiai-sdk。"
+        "description": "Runtime provider 的稳定标识，不带版本。例：llvm / triton / ruyiai-sdk。"
       },
       "RuntimeRef": {
         "type": "string",
@@ -2562,9 +2552,6 @@
             "additionalProperties": false
           },
           "ready": {
-            "type": "boolean"
-          },
-          "default": {
             "type": "boolean"
           },
           "evidence": {

@@ -7,6 +7,7 @@ pub mod files;
 pub mod hidden;
 pub mod init;
 pub mod results;
+pub mod rvb;
 pub mod spec;
 pub mod worker;
 pub mod worker_cmd;

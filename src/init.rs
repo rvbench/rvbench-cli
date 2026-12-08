@@ -735,17 +735,26 @@ fn write_schemas(dir: &Path) -> Result<()> {
 }
 
 /// hello-world 示例作业：`source` 就是程序本体，worker 会把它写成 `candidate.py`（triton）
-/// 或直接编译（native-c）。
+/// 或直接编译（llvm）。
+///
+/// 契约 1.5.0：`implementation` 已从 wire 删除，作业只声明 `runtime` + `source_kind` + `entry`。
 fn hello_job(backend: Backend) -> Value {
-    let (implementation, source) = match backend {
-        Backend::K3 => ("triton", "def candidate(a, b):\n    return a + b\n"),
+    let (runtime, source_kind, source) = match backend {
+        Backend::K3 => (
+            "triton",
+            "triton",
+            "def candidate(a, b):\n    return a + b\n",
+        ),
         Backend::K1 => (
-            "native-c",
+            "llvm",
+            "c",
             "void candidate(const float*a,const float*b,float*out,int n){for(int i=0;i<n;i++)out[i]=a[i]+b[i];}\n",
         ),
     };
     json!({
-        "implementation": implementation,
+        "runtime": runtime,
+        "source_kind": source_kind,
+        "entry": "candidate",
         "backend": backend.as_str(),
         "kind": "correctness",
         "op": "add",

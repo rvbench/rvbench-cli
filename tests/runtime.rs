@@ -77,14 +77,14 @@ fn read_request(stream: &mut std::net::TcpStream) -> String {
 /// control submit 不带 --wait 时只用响应体做输出，一个最小 JSON 即可。
 const ACCEPTED: &str = r#"{"job_id":"6f1e4d2a-1c3b-4a59-8d7e-2b0c9f3a5e71","state":"queued"}"#;
 
-/// k3 的 triton 作业，与默认 implementation 语义一致。
-const JOB: &str = r#"{"backend":"k3","kind":"correctness","op":"add","shape":[8,8],
-"dtype":"float32","seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
+/// k3 的 triton 作业（契约 1.5.0 形状：runtime 必填、没有 implementation）。
+const JOB: &str = r#"{"runtime":"triton","source_kind":"triton","backend":"k3","kind":"correctness",
+"op":"add","shape":[8,8],"dtype":"float32","seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
 "source":"def candidate(a, b):\n    return a + b\n"}"#;
 
-/// k1 的 native-c 作业，`--legacy` 能反推出 native-c。
-const NATIVE_JOB: &str = r#"{"backend":"k1","kind":"correctness","op":"add","shape":[8,8],
-"dtype":"float32","seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
+/// 一份残留旧字段的文件必须被就地清理，而不是把 `implementation` 继续发给 1.5.0 服务端。
+const LEGACY_JOB: &str = r#"{"implementation":"native-c","backend":"k3","kind":"correctness",
+"op":"add","shape":[8,8],"dtype":"float32","seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
 "source":"void candidate(const float*a,const float*b,float*out,int n){}"}"#;
 
 fn cli() -> Command {
@@ -129,24 +129,25 @@ fn runtime_and_source_kind_replace_the_deprecated_implementation() {
 }
 
 #[test]
-fn legacy_mode_writes_implementation_derived_from_runtime() {
+fn legacy_implementation_is_stripped_before_sending() {
     let temp = tempfile::tempdir().unwrap();
-    let job = write_job(temp.path(), "job.json", NATIVE_JOB);
+    let job = write_job(temp.path(), "job.json", LEGACY_JOB);
     let stub = Stub::start(vec![(202, ACCEPTED.to_owned())]);
     let output = cli()
         .args(["--base", stub.url.as_str(), "control", "submit"])
         .arg(&job)
-        .args(["--legacy", "--runtime", "spacemit-ep"])
+        .args(["--runtime", "llvm", "--source-kind", "c"])
         .output()
         .unwrap();
     let seen = stub.join();
     assert!(output.status.success(), "{output:?}");
     let posted: serde_json::Value = serde_json::from_str(&seen[0]).unwrap();
-    assert_eq!(posted["implementation"], "native-c");
     assert!(
-        posted.get("runtime").is_none(),
-        "legacy requests must not carry runtime: {posted}"
+        posted.get("implementation").is_none(),
+        "1.5.0 拒绝未知属性：implementation 必须被清掉 {posted}"
     );
+    assert_eq!(posted["runtime"], "llvm");
+    assert_eq!(posted["source_kind"], "c");
 }
 
 #[test]

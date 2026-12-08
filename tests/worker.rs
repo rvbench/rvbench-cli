@@ -81,6 +81,7 @@ fn record(state: &str) -> String {
         r#"{{"job_id":"{JOB_ID}","state":"{state}",
 "request":{{"backend":"k1","kind":"correctness","op":"add","shape":[8,8],
 "dtype":"float32","seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
+"runtime":"llvm","source_kind":"c",
 "source":"void candidate(const float*a,const float*b,float*out,int n){{}}"}},
 "worker_id":"w1","board_id":"b1","instance_id":"","submitted_at":"2026-10-20T05:00:00Z",
 "logs":""}}"#
@@ -97,11 +98,11 @@ fn write_job(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
     path
 }
 
-const ENVELOPE: &str = r#"{"request":{"implementation":"native-c","backend":"k1","kind":"correctness",
+const ENVELOPE: &str = r#"{"request":{"runtime":"llvm","source_kind":"c","backend":"k1","kind":"correctness",
 "op":"add","shape":[8,8],"dtype":"float32","seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
 "source":"void candidate(const float*a,const float*b,float*out,int n){}"}}"#;
 
-const BARE: &str = r#"{"backend":"k1","kind":"correctness","op":"add","shape":[8,8],"dtype":"float32",
+const BARE: &str = r#"{"runtime":"llvm","source_kind":"c","backend":"k1","kind":"correctness","op":"add","shape":[8,8],"dtype":"float32",
 "seed":1,"warmup":1,"repetitions":1,"timeout_secs":60,
 "source":"void candidate(const float*a,const float*b,float*out,int n){}"}"#;
 
@@ -127,7 +128,7 @@ fn envelope_submits_without_assignment_and_waits_for_terminal_state() {
         posted.get("assignment").is_none(),
         "assignment must be omitted"
     );
-    assert_eq!(posted["request"]["implementation"], "native-c");
+    assert_eq!(posted["request"]["runtime"], "llvm");
 }
 
 #[test]

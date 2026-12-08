@@ -18,6 +18,12 @@ path = "src/main.rs"
 name = "rb-cli"
 path = "src/bin/rb-cli.rs"
 
+# rvb：面向日常迭代的短命令入口（契约 1.5.0 / 2.0）。
+# 它与 rvbench / rb-cli 共享同一个库，旧的 control / worker / validate 组完全保留。
+[[bin]]
+name = "rvb"
+path = "src/bin/rvb.rs"
+
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
@@ -25,7 +31,11 @@ clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 jsonschema = { version = "0.49.9", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
-rvbench-protocol = { git = "https://github.com/rvbench/rvbench-core-rust.git", rev = "5a8d93872938c1b89ad50cb8e431c5918c27062b" }
+# 契约 1.5.0（runtime 必填、无 implementation、mm 支持 rank 3）。
+# 旧仓 URL rvbench-core-rust 已被 GitHub 301 到 rvbench-worker-core；三拆后
+# wire 类型以 rvbench-worker-contract 之名发布，依赖键保持 rvbench-protocol 以
+# 避免源码里 `rvbench_protocol::` 路径全部重命名。
+rvbench-protocol = { package = "rvbench-worker-contract", git = "https://github.com/rvbench/rvbench-worker-core.git", rev = "7123ec4dae9de1e5de4722e14a98290012346af8" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "float_roundtrip"] }
 tar = "0.4"
