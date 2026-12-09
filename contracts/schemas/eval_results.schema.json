@@ -962,6 +962,12 @@
             "$ref": "#/$defs/artifact"
           },
           "minItems": 0
+        },
+        "lineage": {
+          "$ref": "#/$defs/lineage"
+        },
+        "measurement_context": {
+          "$ref": "#/$defs/measurement_context"
         }
       },
       "required": [
@@ -985,6 +991,56 @@
         "reason",
         "artifacts"
       ],
+      "additionalProperties": false
+    },
+    "lineage": {
+      "description": "L1 JobResult.lineage 的投影：这次 attempt 是新作业还是复测。一律可选 + 缺省降级，存量 results 不受影响。",
+      "type": "object",
+      "properties": {
+        "parent_job_id": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "replayed_from": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "replay_mode": {
+          "anyOf": [
+            { "enum": ["exact", "latest_runtime", "cross_board"] },
+            { "type": "null" }
+          ]
+        },
+        "suite_run_id": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        }
+      },
+      "additionalProperties": false
+    },
+    "measurement_context": {
+      "description": "L1 environment_fingerprint 的硬件口径三件套。跨口径的 median 不可比（实测：全进程计数 vs ROI 门控的 A100 IPC 差 6–7 倍），所以必须随 attempt 落盘，缺省 null 不得用 false / \"unknown\" 冒充。",
+      "type": "object",
+      "properties": {
+        "hw_spec": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "hw_privilege": {
+          "anyOf": [{ "enum": ["root", "user"] }, { "type": "null" }]
+        },
+        "hw_roi_gated": {
+          "anyOf": [{ "type": "boolean" }, { "type": "null" }]
+        },
+        "roi_window_ms": {
+          "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }]
+        },
+        "cluster": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "stability": {
+          "anyOf": [
+            { "enum": ["stable", "warning", "unstable"] },
+            { "type": "null" }
+          ]
+        }
+      },
       "additionalProperties": false
     },
     "case": {
