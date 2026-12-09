@@ -319,6 +319,7 @@ fn completions(shell: &str) -> Outcome<i32> {
         "schema",
         "explain",
         "report",
+        "result",
         "logs",
         "replay",
         "compare",
@@ -1006,9 +1007,13 @@ fn preflight_checks(request: &Value, capabilities: Option<&Value>) -> (Vec<Value
             return false;
         }
         match runtime_version {
-            Some(version) => render::string_of(entry, "version")
-                .unwrap_or("")
-                .starts_with(version),
+            Some(version) => {
+                let actual = render::string_of(entry, "version").unwrap_or("");
+                actual == version
+                    || actual
+                        .strip_prefix(version)
+                        .is_some_and(|rest| rest.starts_with('.'))
+            }
             None => true,
         }
     });
@@ -1562,20 +1567,36 @@ fn cancel(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
     })
 }
 
+fn encode_query(params: &[(&str, String)]) -> String {
+    let mut url = reqwest::Url::parse("http://placeholder.invalid").expect("static URL");
+    {
+        let mut pairs = url.query_pairs_mut();
+        for (k, v) in params {
+            pairs.append_pair(k, v);
+        }
+    }
+    url.query().unwrap_or_default().to_string()
+}
+
+fn short_str(text: &str) -> String {
+    text.chars().take(8).collect()
+}
+
 fn results(args: &FilterArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
-    let mut query = vec![format!("limit={}", args.limit.max(1))];
+    let mut params = vec![("limit", args.limit.max(1).to_string())];
     if let Some(op) = &args.op {
-        query.push(format!("op={op}"));
+        params.push(("op", op.clone()));
     }
     if let Some(runtime) = &args.runtime {
-        query.push(format!("runtime={runtime}"));
+        params.push(("runtime", runtime.clone()));
     }
     if let Some(kind) = &args.kind {
-        query.push(format!("kind={kind}"));
+        params.push(("kind", kind.clone()));
     }
-    let value = http.get_stage(&format!("/results?{}", query.join("&")), "results")?;
+    let value = http.get_stage(&format!("/results?{}", encode_query(&params)), "results")?;
     let entries = value
-        .get("entries")
+        .get("items")
+        .or_else(|| value.get("entries"))
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
@@ -1587,47 +1608,59 @@ fn results(args: &FilterArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
         let rows = entries
             .iter()
             .map(|entry| {
+                let speedup = entry.get("speedup").and_then(Value::as_f64).or_else(|| {
+                    match (
+                        entry.get("reference_median_ms").and_then(Value::as_f64),
+                        entry.get("median_ms").and_then(Value::as_f64),
+                    ) {
+                        (Some(r), Some(c)) if r > 0.0 && c > 0.0 => Some(r / c),
+                        _ => None,
+                    }
+                });
+                let correct_or_eligible = entry
+                    .get("leaderboard_eligible")
+                    .and_then(Value::as_bool)
+                    .or_else(|| entry.get("correct").and_then(Value::as_bool))
+                    .map(|ok| if ok { "yes" } else { "no" }.to_string())
+                    .unwrap_or_else(|| "—".into());
                 vec![
-                    entry
-                        .get("job_id")
-                        .map(short_id)
+                    render::string_of(entry, "job_id")
+                        .map(short_str)
                         .unwrap_or_else(|| "?".into()),
                     render::string_of(entry, "state").unwrap_or("—").to_string(),
                     entry
                         .get("median_ms")
                         .map(render::number)
                         .unwrap_or_else(|| "—".into()),
-                    entry
-                        .get("speedup")
-                        .map(render::number)
+                    speedup
+                        .map(|v| format!("{v:.2}x"))
                         .unwrap_or_else(|| "—".into()),
-                    entry
-                        .get("leaderboard_eligible")
-                        .and_then(Value::as_bool)
-                        .map(|eligible| if eligible { "yes" } else { "no" }.to_string())
-                        .unwrap_or_else(|| "—".into()),
+                    correct_or_eligible,
                 ]
             })
             .collect::<Vec<_>>();
-        render::table(&["JOB", "STATE", "MEDIAN_MS", "SPEEDUP", "ELIGIBLE"], &rows)
+        render::table(&["JOB", "STATE", "MEDIAN_MS", "SPEEDUP", "PASS"], &rows)
     })
 }
 
 fn leaderboard(args: &FilterArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
-    let mut query = vec![format!("limit={}", args.limit.max(1))];
+    let mut params = vec![("limit", args.limit.max(1).to_string())];
     if let Some(op) = &args.op {
-        query.push(format!("op={op}"));
+        params.push(("op", op.clone()));
     }
     if let Some(runtime) = &args.runtime {
-        query.push(format!("runtime={runtime}"));
+        params.push(("runtime", runtime.clone()));
     }
     if let Some(metric) = &args.metric {
-        query.push(format!("metric={metric}"));
+        params.push(("metric", metric.clone()));
     }
     if let Some(group_by) = &args.group_by {
-        query.push(format!("group_by={group_by}"));
+        params.push(("group_by", group_by.clone()));
     }
-    let value = http.get_stage(&format!("/leaderboard?{}", query.join("&")), "leaderboard")?;
+    let value = http.get_stage(
+        &format!("/leaderboard?{}", encode_query(&params)),
+        "leaderboard",
+    )?;
     let groups = value
         .get("groups")
         .and_then(Value::as_array)
@@ -1641,33 +1674,36 @@ fn leaderboard(args: &FilterArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
         let mut out = String::new();
         for group in groups {
             let key = group
-                .get("key")
+                .get("group_id")
+                .or_else(|| group.get("key"))
                 .map(compact)
                 .unwrap_or_else(|| "(group)".into());
             out.push_str(&format!("组 {key}\n"));
             let ranks = group
-                .get("ranks")
+                .get("entries")
+                .or_else(|| group.get("ranks"))
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
             let rows = ranks
                 .iter()
                 .map(|rank| {
+                    let job = rank.get("job").unwrap_or(rank);
                     vec![
                         rank.get("rank")
                             .map(render::number)
                             .unwrap_or_else(|| "—".into()),
-                        rank.get("job_id")
-                            .map(short_id)
+                        render::string_of(job, "job_id")
+                            .map(short_str)
                             .unwrap_or_else(|| "—".into()),
-                        rank.get("median_ms")
+                        job.get("median_ms")
                             .map(render::number)
                             .unwrap_or_else(|| "—".into()),
                         rank.get("speedup")
+                            .or_else(|| job.get("speedup"))
                             .map(render::number)
                             .unwrap_or_else(|| "—".into()),
-                        rank.get("worker_id")
-                            .and_then(Value::as_str)
+                        render::string_of(job, "worker_id")
                             .unwrap_or("—")
                             .to_string(),
                     ]
@@ -1791,13 +1827,19 @@ fn flags(action: &FlagsAction, http: &Http, fmt: Fmt) -> Outcome<i32> {
                 let rows = entries
                     .iter()
                     .map(|entry| {
-                        vec![
-                            render::string_of(entry, "at").unwrap_or("—").to_string(),
-                            render::string_of(entry, "key").unwrap_or("—").to_string(),
-                            entry
+                        let change = match (entry.get("old"), entry.get("new")) {
+                            (Some(old), Some(new)) => {
+                                format!("{} → {}", compact(old), compact(new))
+                            }
+                            _ => entry
                                 .get("value")
                                 .map(compact)
                                 .unwrap_or_else(|| "—".into()),
+                        };
+                        vec![
+                            render::string_of(entry, "at").unwrap_or("—").to_string(),
+                            render::string_of(entry, "key").unwrap_or("—").to_string(),
+                            change,
                             render::string_of(entry, "action")
                                 .unwrap_or("—")
                                 .to_string(),
@@ -1807,7 +1849,7 @@ fn flags(action: &FlagsAction, http: &Http, fmt: Fmt) -> Outcome<i32> {
                         ]
                     })
                     .collect::<Vec<_>>();
-                render::table(&["AT", "KEY", "VALUE", "ACTION", "REMOTE"], &rows)
+                render::table(&["AT", "KEY", "CHANGE", "ACTION", "REMOTE"], &rows)
             })
         }
     }
@@ -1899,9 +1941,7 @@ fn result(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
                 lines.join("\n")
             })
         }
-        Err(failure) if failure.code == "HTTP_404" => {
-            Err(not_yet("rvb result", job_id, "L1 result"))
-        }
+        Err(failure) if failure.is_not_found() => Err(not_yet("rvb result", job_id, "L1 result")),
         Err(failure) => Err(failure),
     }
 }
@@ -1947,24 +1987,22 @@ fn report(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
                 out.trim_end().to_string()
             })
         }
-        Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
-            Err(not_yet("rvb report", job_id, "L2 report"))
-        }
+        Err(failure) if failure.is_not_found() => Err(not_yet("rvb report", job_id, "L2 report")),
         Err(failure) => Err(failure),
     }
 }
 
 fn logs(args: &LogsArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
-    let mut query: Vec<String> = Vec::new();
+    let mut params: Vec<(&str, String)> = Vec::new();
     if let Some(stage) = &args.stage {
-        query.push(format!("stage={stage}"));
+        params.push(("stage", stage.clone()));
     }
     if let Some(stream) = &args.stream {
-        query.push(format!("stream={stream}"));
+        params.push(("stream", stream.clone()));
     }
-    query.push(format!("offset={}", args.offset));
-    query.push(format!("limit={}", args.limit));
-    let path = format!("/jobs/{}/logs?{}", args.job_id, query.join("&"));
+    params.push(("offset", args.offset.to_string()));
+    params.push(("limit", args.limit.to_string()));
+    let path = format!("/jobs/{}/logs?{}", args.job_id, encode_query(&params));
     match http.get_stage(&path, "logs") {
         Ok(value) => {
             if args.raw {
@@ -1988,7 +2026,7 @@ fn logs(args: &LogsArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
                 serde_json::to_string_pretty(&value).unwrap_or_default()
             })
         }
-        Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
+        Err(failure) if failure.is_not_found() => {
             Err(not_yet("rvb logs", &args.job_id, "该阶段的 L3 日志"))
         }
         Err(failure) => Err(failure),
@@ -2017,7 +2055,7 @@ fn replay(args: &ReplayArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
                 )
             })
         }
-        Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
+        Err(failure) if failure.is_not_found() => {
             Err(not_yet("rvb replay", &args.job_id, "可回放的作业记录"))
         }
         Err(failure) => Err(failure),
@@ -2025,7 +2063,11 @@ fn replay(args: &ReplayArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
 }
 
 fn compare(base_job: &str, target_job: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
-    let path = format!("/compare?base={base_job}&target={target_job}");
+    let query = encode_query(&[
+        ("base", base_job.to_string()),
+        ("target", target_job.to_string()),
+    ]);
+    let path = format!("/compare?{query}");
     match http.get_stage(&path, "compare") {
         Ok(value) => {
             let payload = json!({"ok": true, "compare": value});
@@ -2077,16 +2119,14 @@ fn compare(base_job: &str, target_job: &str, http: &Http, fmt: Fmt) -> Outcome<i
                 out.trim_end().to_string()
             })
         }
-        Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
-            Err(Failure::new(
-                "COMPARE_JOB_NOT_FOUND",
-                "feedback",
-                format!("对比失败：作业 {base_job} 或 {target_job} 不存在（或不属于你）"),
-                EXIT_RUNTIME,
-            )
-            .with_hint("两个 job_id 都必须存在且当前身份可见；用 `rvb jobs` 核对")
-            .retryable(false))
-        }
+        Err(failure) if failure.is_not_found() => Err(Failure::new(
+            "COMPARE_JOB_NOT_FOUND",
+            "feedback",
+            format!("对比失败：作业 {base_job} 或 {target_job} 不存在（或不属于你）"),
+            EXIT_RUNTIME,
+        )
+        .with_hint("两个 job_id 都必须存在且当前身份可见；用 `rvb jobs` 核对")
+        .retryable(false)),
         Err(failure) => Err(failure),
     }
 }

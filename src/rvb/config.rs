@@ -126,11 +126,8 @@ pub fn save_to(path: &Path, config: &Config) -> Result<(), String> {
             .map_err(|error| format!("创建目录 {} 失败：{error}", parent.display()))?;
     }
     let text = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, format!("{text}\n"))
-        .map_err(|error| format!("写入 {} 失败：{error}", temporary.display()))?;
-    std::fs::rename(&temporary, path)
-        .map_err(|error| format!("替换 {} 失败：{error}", path.display()))?;
+    crate::files::atomic_write(path, format!("{text}\n").as_bytes())
+        .map_err(|error| format!("写入 {} 失败：{error}", path.display()))?;
     Ok(())
 }
 

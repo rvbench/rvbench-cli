@@ -584,3 +584,86 @@ fn schema_prints_the_embedded_contract() {
         "1.5.0 起 runtime 必填：{body}"
     );
 }
+
+#[test]
+fn results_and_leaderboard_render_contract_wire_shapes() {
+    let results_page = r#"{"items":[{"job_id":"0193a8c4-1111-7000-8000-000000000001","state":"done","median_ms":1.25,"reference_median_ms":2.5,"correct":true}],"total":1,"offset":0,"limit":20,"generated_at":1.0}"#;
+    let stub = Stub::start(
+        vec![
+            ("/healthz", 200, HEALTHZ.to_string()),
+            ("/results", 200, results_page.to_string()),
+        ],
+        2,
+    );
+    let output = rvb()
+        .args(["--base", &stub.url, "results"])
+        .output()
+        .unwrap();
+    let _ = stub.join();
+    assert!(output.status.success(), "{output:?}");
+    let text = stdout_of(&output);
+    assert!(text.contains("0193a8c4"), "{text}");
+    assert!(text.contains("1.25"), "{text}");
+    assert!(text.contains("2.00x"), "{text}");
+
+    let lb_page = r#"{"generated_at":1.0,"excluded":0,"policy":"latest","groups":[{"group_id":"k3:add:float32","entries":[{"rank":1,"speedup":3.5,"job":{"job_id":"0193a8c4-2222-7000-8000-000000000002","median_ms":0.8,"worker_id":"k3-0"}}]}]}"#;
+    let stub = Stub::start(
+        vec![
+            ("/healthz", 200, HEALTHZ.to_string()),
+            ("/leaderboard", 200, lb_page.to_string()),
+        ],
+        2,
+    );
+    let output = rvb()
+        .args(["--base", &stub.url, "leaderboard"])
+        .output()
+        .unwrap();
+    let _ = stub.join();
+    assert!(output.status.success(), "{output:?}");
+    let text = stdout_of(&output);
+    assert!(text.contains("k3:add:float32"), "{text}");
+    assert!(text.contains("0193a8c4"), "{text}");
+    assert!(text.contains("k3-0"), "{text}");
+}
+
+#[test]
+fn flags_audit_renders_old_to_new_and_result_404_translates() {
+    let audit = r#"{"limit":50,"count":1,"entries":[{"at":"2026-12-09T00:00:00Z","key":"executor.accept_direct","action":"set","old":true,"new":false,"source":"runtime","remote":"127.0.0.1:1234"}]}"#;
+    let stub = Stub::start(
+        vec![
+            ("/healthz", 200, HEALTHZ.to_string()),
+            ("/flags/audit", 200, audit.to_string()),
+        ],
+        2,
+    );
+    let output = rvb()
+        .args(["--base", &stub.url, "flags", "audit"])
+        .output()
+        .unwrap();
+    let _ = stub.join();
+    assert!(output.status.success(), "{output:?}");
+    let text = stdout_of(&output);
+    assert!(text.contains("true → false"), "{text}");
+
+    let stub = Stub::start(
+        vec![
+            ("/healthz", 200, HEALTHZ.to_string()),
+            ("/jobs/", 404, r#"{"error":"not found"}"#.to_string()),
+        ],
+        2,
+    );
+    let output = rvb()
+        .args(["--base", &stub.url, "--json", "result", "job-404"])
+        .output()
+        .unwrap();
+    let _ = stub.join();
+    let body: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).unwrap();
+    assert_eq!(body["error"]["code"], "FEEDBACK_ARTIFACT_MISSING");
+}
+
+#[test]
+fn completions_includes_result_subcommand() {
+    let output = rvb().args(["completions", "bash"]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout_of(&output).contains(" result "));
+}

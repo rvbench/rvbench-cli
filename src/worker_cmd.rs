@@ -305,23 +305,7 @@ pub fn worker_token_path() -> std::path::PathBuf {
     home.join(".config").join("rvbench").join("worker-token")
 }
 fn store_worker_token(token: &str) -> Result<()> {
-    let path = worker_token_path();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, token)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
-    #[cfg(windows)]
-    if path.exists() {
-        std::fs::remove_file(&path)?;
-    }
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    auth::write_private_file(&worker_token_path(), token.as_bytes())
 }
 
 #[cfg(test)]

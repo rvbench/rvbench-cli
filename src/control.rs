@@ -238,7 +238,11 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
     }
     let response = req.send()?;
     let status = response.status();
-    let mut value: Value = response.json()?;
+    let text = response.text()?;
+    let mut value: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => anyhow::bail!("HTTP {status} with non-JSON body: {}", text.trim()),
+    };
     ensure!(status.is_success(), "HTTP {status}: {value}");
     if matches!(action, Action::Hw { .. }) {
         print_hardware(&value);
@@ -256,11 +260,23 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
                 Instant::now() < until,
                 "wait exceeded one hour; job remains queryable"
             );
-            value = client
-                .get(format!("{base}/jobs/{}?wait=25", record.job_id))
-                .send()?
-                .error_for_status()?
-                .json()?;
+            let mut poll_req = client.get(format!("{base}/jobs/{}?wait=25", record.job_id));
+            if let Some(header) = crate::auth::bearer_header(base) {
+                poll_req = poll_req.header("Authorization", header);
+            }
+            let poll_resp = poll_req.send()?;
+            let poll_status = poll_resp.status();
+            let poll_text = poll_resp.text()?;
+            value = match serde_json::from_str(&poll_text) {
+                Ok(v) => v,
+                Err(_) => {
+                    anyhow::bail!(
+                        "HTTP {poll_status} with non-JSON body: {}",
+                        poll_text.trim()
+                    )
+                }
+            };
+            ensure!(poll_status.is_success(), "HTTP {poll_status}: {value}");
             validate("JobRecord", &value)?;
         }
     }

@@ -31,6 +31,7 @@ pub struct Failure {
     pub retryable: bool,
     pub hint: Option<String>,
     pub exit: i32,
+    pub http_status: Option<u16>,
 }
 
 impl Failure {
@@ -47,7 +48,14 @@ impl Failure {
             retryable: exit == EXIT_RUNTIME,
             hint: None,
             exit,
+            http_status: None,
         }
+    }
+
+    pub fn is_not_found(&self) -> bool {
+        self.http_status == Some(404)
+            || self.code == "HTTP_404"
+            || self.code.eq_ignore_ascii_case("NOT_FOUND")
     }
 
     pub fn usage(code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -406,17 +414,39 @@ impl Http {
         if status.is_success() {
             return Ok(value);
         }
-        let code = value
-            .get("error")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("HTTP_{}", status.as_u16()));
-        let message = value
-            .get("message")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| snippet(&text));
+        let (code, message) = match value.get("error") {
+            Some(Value::Object(obj)) => {
+                let code = obj
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("HTTP_{}", status.as_u16()));
+                let message = obj
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| snippet(&text));
+                (code, message)
+            }
+            Some(Value::String(err_str)) => {
+                let has_explicit_message = value.get("message").and_then(Value::as_str);
+                if let Some(msg) = has_explicit_message {
+                    (err_str.clone(), msg.to_string())
+                } else {
+                    (format!("HTTP_{}", status.as_u16()), err_str.clone())
+                }
+            }
+            _ => (
+                format!("HTTP_{}", status.as_u16()),
+                value
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| snippet(&text)),
+            ),
+        };
         let mut failure = Failure::new(code, stage, message, exit_for_status(status.as_u16()));
+        failure.http_status = Some(status.as_u16());
         if status == reqwest::StatusCode::NOT_FOUND && self.target.mode == Mode::Worker {
             failure.hint = Some(format!(
                 "worker 直连没有这个路由（{path}）；控制面类端点请用 manager 地址，或 `rvb --mode manager`"
@@ -447,7 +477,11 @@ impl Http {
 
     pub fn get_text(&self, path: &str) -> Outcome<String> {
         let url = format!("{}{}", self.target.base, path);
-        let response = self.client.get(&url).send()?;
+        let mut request = self.client.get(&url);
+        if let Some(header) = crate::auth::bearer_header(&self.target.base) {
+            request = request.header("Authorization", header);
+        }
+        let response = request.send()?;
         let status = response.status();
         let text = response.text()?;
         if !status.is_success() {

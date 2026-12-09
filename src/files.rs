@@ -24,6 +24,11 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
             .open(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
+        drop(file);
+        #[cfg(windows)]
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
         fs::rename(&temp, path)?;
         Ok(())
     })();
