@@ -1817,15 +1817,22 @@ fn flags(action: &FlagsAction, http: &Http, fmt: Fmt) -> Outcome<i32> {
 // Phase 4（2.0 反馈契约）
 // ---------------------------------------------------------------------------
 
-fn not_yet(what: &str) -> Failure {
+/// 端点已上线，404 只有两种真实含义：**作业不存在**，或**该作业还没有这一层产物**。
+///
+/// 端点上线前的 `FEEDBACK_CONTRACT_PENDING` 会把这两者都伪装成"契约还没做"，
+/// 让调用方去等一个永远不会来的东西。
+fn not_yet(what: &str, job_id: &str, layer: &str) -> Failure {
     Failure::new(
-        "FEEDBACK_CONTRACT_PENDING",
-        "contract",
-        format!("{what} 需要 2.0 反馈契约（L2 report / L3 stage logs）"),
+        "FEEDBACK_ARTIFACT_MISSING",
+        "feedback",
+        format!("{what}: 作业 {job_id} 没有 {layer}"),
         EXIT_RUNTIME,
     )
-    .with_hint("worker/manager 侧落地 GET /jobs/{id}/report|logs 后本命令自动生效；现在可以用 `rvb get` 与 `rvb hw`")
-    .retryable(false)
+    .with_hint(format!(
+        "作业不存在时会返回 404；已存在但缺 {layer} 说明采集还没完成（worker 终态落盘后 \
+         manager 才拉取），稍后重试即可。隐藏用例的原始日志一律不可读，改用 `rvb report`"
+    ))
+    .retryable(true)
 }
 
 /// L1：只读不可变存证。人类视图只挑"存证要点"，完整结构走 `--json`。
@@ -1892,7 +1899,9 @@ fn result(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
                 lines.join("\n")
             })
         }
-        Err(failure) if failure.code == "HTTP_404" => Err(not_yet("rvb result")),
+        Err(failure) if failure.code == "HTTP_404" => {
+            Err(not_yet("rvb result", job_id, "L1 result"))
+        }
         Err(failure) => Err(failure),
     }
 }
@@ -1939,7 +1948,7 @@ fn report(job_id: &str, http: &Http, fmt: Fmt) -> Outcome<i32> {
             })
         }
         Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
-            Err(not_yet("rvb report"))
+            Err(not_yet("rvb report", job_id, "L2 report"))
         }
         Err(failure) => Err(failure),
     }
@@ -1980,7 +1989,7 @@ fn logs(args: &LogsArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
             })
         }
         Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
-            Err(not_yet("rvb logs"))
+            Err(not_yet("rvb logs", &args.job_id, "该阶段的 L3 日志"))
         }
         Err(failure) => Err(failure),
     }
@@ -2009,7 +2018,7 @@ fn replay(args: &ReplayArgs, http: &Http, fmt: Fmt) -> Outcome<i32> {
             })
         }
         Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
-            Err(not_yet("rvb replay"))
+            Err(not_yet("rvb replay", &args.job_id, "可回放的作业记录"))
         }
         Err(failure) => Err(failure),
     }
@@ -2036,6 +2045,29 @@ fn compare(base_job: &str, target_job: &str, http: &Http, fmt: Fmt) -> Outcome<i
                         ));
                     }
                 }
+                // 口径原样打出：comparable=false 时 delta 仍然给，
+                // 读的人必须能自己判断这些数值不值得采信。
+                if let Some(context) = value.get("context") {
+                    for side in ["base", "target"] {
+                        if let Some(entry) = context.get(side) {
+                            out.push_str(&format!(
+                                "{side:<12} board {} · runtime {} · cluster {} · spec {} · priv {} · roi_gated {}\n",
+                                render::string_of(entry, "board_id").unwrap_or("—"),
+                                entry
+                                    .get("runtime")
+                                    .and_then(|r| render::string_of(r, "id"))
+                                    .unwrap_or("—"),
+                                render::string_of(entry, "cluster").unwrap_or("—"),
+                                render::string_of(entry, "hw_spec").unwrap_or("—"),
+                                render::string_of(entry, "hw_privilege").unwrap_or("—"),
+                                entry
+                                    .get("hw_roi_gated")
+                                    .map(|v| v.to_string())
+                                    .unwrap_or_else(|| "—".into()),
+                            ));
+                        }
+                    }
+                }
                 if let Some(delta) = value.get("median_delta_ms") {
                     out.push_str(&format!("median_delta {}\n", render::number(delta)));
                 }
@@ -2046,7 +2078,14 @@ fn compare(base_job: &str, target_job: &str, http: &Http, fmt: Fmt) -> Outcome<i
             })
         }
         Err(failure) if failure.code == "HTTP_404" || failure.code == "NOT_FOUND" => {
-            Err(not_yet("rvb compare"))
+            Err(Failure::new(
+                "COMPARE_JOB_NOT_FOUND",
+                "feedback",
+                format!("对比失败：作业 {base_job} 或 {target_job} 不存在（或不属于你）"),
+                EXIT_RUNTIME,
+            )
+            .with_hint("两个 job_id 都必须存在且当前身份可见；用 `rvb jobs` 核对")
+            .retryable(false))
         }
         Err(failure) => Err(failure),
     }
