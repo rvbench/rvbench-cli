@@ -5,10 +5,10 @@
 | 子目录 | 来源 | 用途 |
 |---|---|---|
 | `schemas/*.schema.json` | 主仓 `contracts/schemas/` | `rvbench-cli` 编译期通过 `include_str!` 嵌入，驱动 `validate` 子命令 |
-| `api/openapi.json` | 主仓 `contracts/api/` | `tests/contracts.rs` 与 `rvbench-protocol::SPEC` 逐字节比对 |
+| `api/openapi.json` | 正本 `rvbench-worker-core/crates/worker-contract/openapi.json`（只读镜像） | `tests/contracts.rs` 与 `rvbench-protocol::SPEC` 逐字节比对 |
 
 ## 规则
 
-1. **正本只在主仓**。本目录不单独修改，改合同请回主仓改，然后跑主仓的 `python tools/sync_cli.py <本仓检出路径>` 同步。
+1. **数据格式正本在主仓 `rvbench/contracts/schemas/`，控制面 wire 正本在 `rvbench-worker-core/crates/worker-contract/openapi.json`**。本目录不单独修改：schemas 用主仓 `python tools/sync_cli.py <本仓检出路径>` 同步，`api/openapi.json` 用 `python ../rvbench/tools/sync_contract.py` 从正本单向同步。
 2. `tests/contracts.rs` 同时守住两件事：副本与 `rvbench-protocol` 的 `SPEC` 一致；文件为 LF、无 CRLF。
-3. 同步后若 `cargo test` 报 `rvbench-protocol::SPEC` 不一致，说明协议仓还没同步：先在主仓跑 `python tools/sync_contract.py`，再更新本仓 `Cargo.toml` 里的 `rvbench-protocol` rev。
+3. 同步后若 `cargo test` 报 `rvbench-protocol::SPEC` 不一致，说明本仓 `Cargo.toml` 的 `rvbench-protocol` 依赖需要对齐到最新的 `rvbench-worker-core`。

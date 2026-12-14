@@ -699,7 +699,8 @@
           "protocol_version": {
             "type": "string",
             "enum": [
-              "1.0.0"
+              "1.0.0",
+              "1.5.0"
             ]
           },
           "observability": {
@@ -2200,11 +2201,7 @@
             "maxLength": 64
           },
           "backend": {
-            "type": "string",
-            "enum": [
-              "k1",
-              "k3"
-            ]
+            "$ref": "#/components/schemas/BackendId"
           },
           "kinds": {
             "type": "array",
@@ -2316,11 +2313,7 @@
             "type": "string"
           },
           "backend": {
-            "type": "string",
-            "enum": [
-              "k1",
-              "k3"
-            ]
+            "$ref": "#/components/schemas/BackendId"
           },
           "kinds": {
             "type": "array",
