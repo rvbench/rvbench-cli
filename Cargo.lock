@@ -1550,7 +1550,7 @@ dependencies = [
 [[package]]
 name = "rvbench-worker-contract"
 version = "0.1.0"
-source = "git+https://github.com/rvbench/rvbench-worker-core.git?rev=7123ec4dae9de1e5de4722e14a98290012346af8#7123ec4dae9de1e5de4722e14a98290012346af8"
+source = "git+https://github.com/rvbench/rvbench-worker-core.git?rev=a459343e9c5a9ffaf59a7cce05e002fb041e771b#a459343e9c5a9ffaf59a7cce05e002fb041e771b"
 dependencies = [
  "anyhow",
  "axum",
