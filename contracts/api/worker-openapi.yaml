@@ -1,0 +1,899 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "rvbench-worker HTTP API",
+    "version": "v0.1.0-alpha.0",
+    "description": "Worker HTTP server OpenAPI 3.1.0 contract covering all 14 frozen business, L1/L2/L3 feedback, and observability operations exposed by rvbench-worker-engine (`crates/worker-engine/src/http.rs`). Shared wire models are referenced via external `$ref` to `rvbench-worker-core/crates/worker-contract/openapi.json` (`paths: {}`). Local `/flags/*` ops endpoints (red-line 9), `/ui` / `/assets/*` static WebUI routes (red-line 16), and offline-only L4 `trace/` artifacts are intentionally excluded. Global request body limit is 8 MiB; all JSON write endpoints enforce strict JSON parsing (no duplicate keys, finite numbers, depth < 128) followed by JSON Schema validation."
+  },
+  "security": [],
+  "tags": [
+    {
+      "name": "health",
+      "description": "Worker role discovery and capability declaration."
+    },
+    {
+      "name": "jobs",
+      "description": "Direct/push job submission, query, cancellation, and attempt lookup."
+    },
+    {
+      "name": "feedback",
+      "description": "Read-only L1 result, L2 report, and L3 stage logs (L4 trace is offline-only)."
+    },
+    {
+      "name": "observability",
+      "description": "Prometheus metrics, observation summary, results, and local leaderboard."
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "workerHealthz",
+        "tags": [
+          "health"
+        ],
+        "summary": "Worker health and protocol version probe",
+        "description": "Canonical service-role discovery endpoint (`service = \"rvbench-worker\"`, `protocol_version = \"v0.1.0-alpha.0\"`).",
+        "responses": {
+          "200": {
+            "description": "Worker is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHealthzResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/capabilities": {
+      "get": {
+        "operationId": "workerCapabilities",
+        "tags": [
+          "health"
+        ],
+        "summary": "Current WorkerRegistration capability snapshot",
+        "description": "Returns live `WorkerRegistration` including real-time `direct_active`, `runtimes[]`, `slots[]`, and `contexts[]`.",
+        "responses": {
+          "200": {
+            "description": "Live worker capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/WorkerRegistration"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Local store error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "post": {
+        "operationId": "workerSubmitJob",
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Submit a direct or manager-pushed job",
+        "description": "Direct callers omit `assignment`; manager push includes `assignment`. Request body limit 8 MiB; strict JSON without duplicate keys.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/WorkerSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Job accepted and persisted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Schema, semantic, or admission rejection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency digest mismatch, expired/mismatched assignment, or job_id conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Direct queue full or worker slot occupied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Direct submissions disabled (`executor.accept_direct=false`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "workerListJobs",
+        "tags": [
+          "jobs"
+        ],
+        "summary": "List recent jobs on this worker",
+        "description": "Returns up to 100 `JobRecord` entries ordered by `submitted_at` descending.",
+        "responses": {
+          "200": {
+            "description": "Recent job records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobRecord"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Local store error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{id}": {
+      "get": {
+        "operationId": "workerGetJob",
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Get one job record (with optional long-poll wait)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "description": "Long-poll wait duration in seconds (clamped to [0, 25], 100 ms polling interval).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Job record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "workerCancelJob",
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Cancel a queued direct job",
+        "description": "Only queued direct (`assignment == null`) jobs may be canceled in v0.1.0-alpha.0.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canceled job record (`state=canceled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Job is managed or not in queued state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{id}/result": {
+      "get": {
+        "operationId": "workerGetJobResult",
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Read L1 evidence (`result.json`)",
+        "description": "Returns L1 `result.json` (`rvbench-result/1.0`, redacted for hidden cases) once the job reaches a terminal state.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L1 result.json document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid job_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job or result.json not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Job has not reached a terminal state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{id}/report": {
+      "get": {
+        "operationId": "workerGetJobReport",
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Read L2 diagnostic report (`report.json`)",
+        "description": "Returns L2 `report.json` (`rvbench-report/1.0`, redacted for hidden cases) once the job reaches a terminal state.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L2 report.json document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid job_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job or report.json not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Job has not reached a terminal state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{id}/logs": {
+      "get": {
+        "operationId": "workerGetJobLogs",
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Read L3 stage logs (paginated)",
+        "description": "Returns paginated stage logs from `<data_dir>/jobs/<id>/logs/`. Forbidden (`403`) for `attributes.hidden_case=true`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "build",
+                "smoke",
+                "measure",
+                "observe"
+              ],
+              "default": "build"
+            }
+          },
+          {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stdout",
+                "stderr",
+                "combined"
+              ],
+              "default": "combined"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 262144,
+              "default": 16384
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated stage log slice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerJobLogsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid job_id, stage, or stream",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Hidden case logs are withheld",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job or log file not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/attempts/{id}": {
+      "get": {
+        "operationId": "workerGetAttempt",
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Look up a job record by attempt_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching job record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Attempt not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "workerMetrics",
+        "tags": [
+          "observability"
+        ],
+        "summary": "Prometheus 0.0.4 metrics exposition",
+        "responses": {
+          "200": {
+            "description": "Prometheus text format metrics",
+            "content": {
+              "text/plain; version=0.0.4; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/observability/summary": {
+      "get": {
+        "operationId": "workerObservabilitySummary",
+        "tags": [
+          "observability"
+        ],
+        "summary": "Committed observation summary snapshot",
+        "responses": {
+          "200": {
+            "description": "Observation summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/ObservationSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/results": {
+      "get": {
+        "operationId": "workerResults",
+        "tags": [
+          "observability"
+        ],
+        "summary": "Query local results projection",
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/BackendId"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobKind"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/JobState"
+            }
+          },
+          {
+            "name": "op",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
+            }
+          },
+          {
+            "name": "worker_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated result entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/ResultsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Query parameters violate ResultQuery schema",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leaderboard": {
+      "get": {
+        "operationId": "workerLeaderboard",
+        "tags": [
+          "observability"
+        ],
+        "summary": "Query local leaderboard projection",
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/BackendId"
+            }
+          },
+          {
+            "name": "op",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
+            }
+          },
+          {
+            "name": "group_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "latency",
+                "ipc",
+                "stall_ratio",
+                "l1d_miss_rate"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grouped leaderboard rankings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/LeaderboardPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Query parameters violate LeaderboardQuery schema",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "https://raw.githubusercontent.com/rvbench/rvbench-worker-core/main/crates/worker-contract/openapi.json#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WorkerHealthzResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "service",
+          "protocol_version",
+          "worker_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "rvbench-worker"
+            ]
+          },
+          "protocol_version": {
+            "type": "string",
+            "enum": [
+              "v0.1.0-alpha.0"
+            ]
+          },
+          "worker_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "WorkerJobLogsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "job_id",
+          "stage",
+          "stream",
+          "offset",
+          "limit",
+          "size_bytes",
+          "truncated",
+          "next_offset",
+          "content"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,64}$"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "build",
+              "smoke",
+              "measure",
+              "observe"
+            ]
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "stdout",
+              "stderr",
+              "combined"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 262144
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

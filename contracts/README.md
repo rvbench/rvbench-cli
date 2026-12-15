@@ -5,7 +5,8 @@
 | 子目录 | 来源 | 用途 |
 |---|---|---|
 | `schemas/*.schema.json` | 主仓 `contracts/schemas/` | `rvbench-cli` 编译期通过 `include_str!` 嵌入，驱动 `validate` 子命令 |
-| `api/openapi.json` | 正本 `rvbench-worker-core/crates/worker-contract/openapi.json`（只读镜像） | `tests/contracts.rs` 与 `rvbench-protocol::SPEC` 逐字节比对 |
+| `api/openapi.json` | 正本 `rvbench-worker-core/crates/worker-contract/openapi.json`（只读镜像，纯 schemas，`paths: {}`） | `tests/contracts.rs` 与 `rvbench-protocol::SPEC` 逐字节比对 |
+| `api/worker-openapi.yaml` | 正本 `rvbench-worker-core/crates/worker-contract/worker-openapi.yaml`（只读镜像，14 条 Worker HTTP 路由） | `tests/contracts.rs` 与 `rvbench-protocol::WORKER_HTTP_SPEC` 逐字节比对 |
 
 ## 规则
 

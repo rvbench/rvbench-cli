@@ -28,4 +28,42 @@ fn contract_is_canonical_json_without_crlf() {
         serde_json::json!({}),
         "共享合同只定义 components/schemas；HTTP paths 属于各服务的 openapi.yaml"
     );
+    assert_eq!(parsed["info"]["version"], "v0.1.0-alpha.0");
+}
+
+#[test]
+fn shipped_worker_http_spec_matches_contract() {
+    let canonical = include_str!("../contracts/api/worker-openapi.yaml");
+    assert!(
+        !canonical.contains('\r'),
+        "contracts/api/worker-openapi.yaml 必须是 LF 换行"
+    );
+    assert_eq!(
+        canonical,
+        rvbench_protocol::WORKER_HTTP_SPEC,
+        "contracts/api/worker-openapi.yaml 与 rvbench-protocol::WORKER_HTTP_SPEC 不一致：先跑 python ../rvbench/tools/sync_contract.py"
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(canonical).expect("worker-openapi.yaml must be JSON/YAML");
+    assert_eq!(parsed["openapi"], "3.1.0");
+    assert_eq!(
+        parsed["info"]["version"],
+        rvbench_protocol::protocol_version()
+    );
+    let ops: usize = parsed["paths"]
+        .as_object()
+        .expect("paths object")
+        .values()
+        .map(|item| {
+            item.as_object()
+                .expect("path item object")
+                .keys()
+                .filter(|k| matches!(k.as_str(), "get" | "post" | "put" | "patch" | "delete"))
+                .count()
+        })
+        .sum();
+    assert_eq!(
+        ops, 14,
+        "worker-openapi.yaml 必须覆盖 14 条 Worker HTTP 路由"
+    );
 }

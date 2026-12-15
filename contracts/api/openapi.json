@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "rvbench shared control protocol",
-    "version": "1.5.0",
-    "description": "Contract-first wire authority. Legacy endpoints are anonymous by default; user identity and authorization land via /auth/* (cookie rvb_session or Bearer rvb_…) with paths defined in rvbench-official-manager/contracts/openapi.yaml. Auth error bodies use AuthError; legacy errors stay {error: string}. 1.2.0 adds PhaseResult.hardware (HardwareMetrics/HwCounter/HwDerived/HwTopology/HwScope) and LeaderboardQuery.metric; every field is additive and older workers keep sending PhaseResult without it. 1.1.0 adds the runtime axis: JobRequest.runtime/source_kind/entry/suite/case, WorkerRegistration.contexts/runtimes/slots, RuntimeDecl/ExecutionContext/SlotDecl/RejectReason. 1.4.0 (Track C / C4) removes the deprecated implementation axis entirely and unifies runtime ids to `llvm` / `triton` (one-shot switch: `spacemit-ep` -> `llvm`, `spacemit-triton` -> `triton`; no aliases, no dual-read, no history migration). 1.5.0 (T12 / D-T15) makes JobRequest.runtime required — there is no implicit default runtime any more, and a worker that does not declare runtimes[] is no longer supported (worker_supports_request is false for it); it removes RuntimeDecl.default; and it widens the mm op contract to shape rank 3 [M,K,N] (A=[M,K], B=[K,N], C=[M,N]) while rank 2 [M,K] stays valid and mv stays rank 2. The runtime protocol (rvbench-runtime/0.1.0-alpha, its 5 schemas, PROTOCOL, RESULT_SCHEMA) is unchanged."
+    "version": "v0.1.0-alpha.0",
+    "description": "Contract-first wire authority (unified protocol_version v0.1.0-alpha.0; WorkerRegistration.protocol_version strictly requires v0.1.0-alpha.0 with legacy 1.0.0/1.5.0 removed). Legacy endpoints are anonymous by default; user identity and authorization land via /auth/* (cookie rvb_session or Bearer rvb_…) with paths defined in rvbench-official-manager/contract/openapi.yaml and worker HTTP paths in rvbench-worker-core/crates/worker-contract/worker-openapi.yaml. Auth error bodies use AuthError; legacy errors stay {error: string}. 1.2.0 adds PhaseResult.hardware (HardwareMetrics/HwCounter/HwDerived/HwTopology/HwScope) and LeaderboardQuery.metric; every field is additive and older workers keep sending PhaseResult without it. 1.1.0 adds the runtime axis: JobRequest.runtime/source_kind/entry/suite/case, WorkerRegistration.contexts/runtimes/slots, RuntimeDecl/ExecutionContext/SlotDecl/RejectReason. 1.4.0 (Track C / C4) removes the deprecated implementation axis entirely and unifies runtime ids to `llvm` / `triton` (one-shot switch: `spacemit-ep` -> `llvm`, `spacemit-triton` -> `triton`; no aliases, no dual-read, no history migration). 1.5.0 (T12 / D-T15) makes JobRequest.runtime required — there is no implicit default runtime any more, and a worker that does not declare runtimes[] is no longer supported (worker_supports_request is false for it); it removes RuntimeDecl.default; and it widens the mm op contract to shape rank 3 [M,K,N] (A=[M,K], B=[K,N], C=[M,N]) while rank 2 [M,K] stays valid and mv stays rank 2. The runtime protocol (rvbench-runtime/0.1.0-alpha, its 5 schemas, PROTOCOL, RESULT_SCHEMA) is unchanged."
   },
   "security": [],
   "paths": {},
@@ -699,8 +699,7 @@
           "protocol_version": {
             "type": "string",
             "enum": [
-              "1.0.0",
-              "1.5.0"
+              "v0.1.0-alpha.0"
             ]
           },
           "observability": {

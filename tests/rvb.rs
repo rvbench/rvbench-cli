@@ -125,14 +125,13 @@ fn stderr_of(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).to_string()
 }
 
-const HEALTHZ: &str =
-    r#"{"ok":true,"service":"rvbench-worker","protocol_version":"1.5.0","worker_id":"k3-test"}"#;
+const HEALTHZ: &str = r#"{"ok":true,"service":"rvbench-worker","protocol_version":"v0.1.0-alpha.0","worker_id":"k3-test"}"#;
 
 const CAPABILITIES: &str = r#"{
   "worker_id":"k3-test","board_id":"K3-TEST","instance_id":"0193a8c4-0000-7000-8000-000000000001",
   "backend":"k3","kinds":["func","correctness","performance"],"delivery":"pull",
   "url":"http://127.0.0.1:1","capacity":1,"direct_active":0,"ready":true,
-  "environment":{},"protocol_version":"1.0.0",
+  "environment":{},"protocol_version":"v0.1.0-alpha.0",
   "observability":{"metrics_url":"http://127.0.0.1:1/metrics","summary_url":"http://127.0.0.1:1/observability/summary"},
   "contexts":[{"id":"a100","cpus":"8-15","ai_thread":true,"cluster":"A100"},{"id":"x100","cpus":"0-7"}],
   "runtimes":[
