@@ -673,13 +673,13 @@ fn worker_config(options: &Init, with_manager: bool) -> Value {
         "kinds": ["func", "correctness", "performance"],
         "delivery": "pull",
         "manager": with_manager.then(|| format!("http://{host}:{}", options.manager_port)),
-        "backend": {
-            "backend": options.backend.as_str(),
-            "cc": "gcc",
-            "python": "python3",
-            "environment": {},
+        // 当前 worker 配置格式（Track C 之后）：顶层 `backend` 块已被显式拒绝，
+        // 芯片放 `board.chip`（`k3`/`k1` 会归一成 `spacemit-*`）。
+        "board": {
+            "chip": options.backend.as_str(),
             "cpus": null,
             "ai_thread": false,
+            "environment": {},
         },
     })
 }

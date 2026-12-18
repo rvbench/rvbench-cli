@@ -71,7 +71,11 @@ fn local_source_scaffolds_the_whole_hello_world_chain() {
     assert_eq!(worker["listen"], "127.0.0.1:18801");
     assert_eq!(worker["url"], "http://127.0.0.1:18801");
     assert_eq!(worker["manager"], "http://127.0.0.1:18800");
-    assert_eq!(worker["backend"]["backend"], "k3");
+    assert_eq!(worker["board"]["chip"], "k3");
+    assert!(
+        worker.get("backend").is_none(),
+        "旧顶层 backend 块会被当前 worker 显式拒绝：{worker}"
+    );
     assert_eq!(worker["data_dir"], "data/worker");
     assert!(env.join("data/manager").is_dir() && env.join("data/worker").is_dir());
 
@@ -145,7 +149,8 @@ fn worker_only_stays_standalone() {
 
     let worker: Value = json(&env.join("worker/config.json"));
     assert!(worker["manager"].is_null());
-    assert_eq!(worker["backend"]["backend"], "k1");
+    assert_eq!(worker["board"]["chip"], "k1");
+    assert!(worker.get("backend").is_none());
     assert_eq!(worker["worker_id"], "local-k1");
     assert!(!env.join("manager").exists());
     assert!(!env.join("jobs").exists());
