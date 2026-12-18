@@ -91,7 +91,7 @@ pub const ENTRIES: &[Entry] = &[
         key: "runtime-not-installed",
         kind: "runtime",
         summary: "目标 runtime 不在该 worker 的 runtimes[] 里。",
-        hint: "`rvb caps` 看实际声明的 runtime id@version；1.5.0 起没有隐式默认 runtime。",
+        hint: "`rvb caps` 看实际声明的 runtime id@version；当前契约没有隐式默认 runtime。",
     },
     Entry {
         key: "runtime-not-ready",

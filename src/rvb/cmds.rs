@@ -578,13 +578,15 @@ fn doctor(http: &Http, fmt: Fmt) -> Outcome<i32> {
     if let Some(health) = &health {
         let server = render::string_of(health, "protocol_version").unwrap_or("—");
         let local = crate::rvb::contract_version();
-        let same_major = server.split('.').next() == local.split('.').next();
+        // wire 准入要求 protocol_version 精确相等（worker 注册严格拒绝其它版本），
+        // 只比 major 会把不兼容的对端误判成 ok。
+        let same_version = server == local;
         checks.push(json!({
             "id": "protocol_version",
-            "ok": same_major,
-            "severity": if same_major { "info" } else { "error" },
+            "ok": same_version,
+            "severity": if same_version { "info" } else { "error" },
             "detail": format!("client {local} / server {server}"),
-            "hint": if same_major { Value::Null } else { json!("升级 worker 或 client 到同一 major 版本") },
+            "hint": if same_version { Value::Null } else { json!("升级 worker 或 client 到同一 protocol_version") },
         }));
     }
 
@@ -949,7 +951,7 @@ fn preflight_checks(request: &Value, capabilities: Option<&Value>) -> (Vec<Value
             "id": "contract",
             "ok": true,
             "severity": "info",
-            "detail": "符合 1.5.0 JobRequest",
+            "detail": format!("符合 {} JobRequest", rvbench_protocol::protocol_version()),
             "hint": Value::Null,
         })),
         Err(error) => {
@@ -1156,7 +1158,7 @@ fn preflight_checks(request: &Value, capabilities: Option<&Value>) -> (Vec<Value
                 "ok": false,
                 "severity": "error",
                 "detail": format!("worker 没有声明 runtime `{runtime_ref}`；可用：{available}"),
-                "hint": json!("`rvb caps` 看实际声明；1.5.0 起没有隐式默认 runtime"),
+                "hint": json!("`rvb caps` 看实际声明；当前契约没有隐式默认 runtime"),
             }));
         }
     }
