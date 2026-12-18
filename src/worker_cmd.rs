@@ -67,10 +67,8 @@ fn now() -> i64 {
         .unwrap()
         .as_secs() as i64
 }
-fn http() -> Result<reqwest::blocking::Client> {
-    Ok(reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()?)
+fn http(base: &str) -> Result<reqwest::blocking::Client> {
+    crate::blocking_client(base, Duration::from_secs(20))
 }
 fn err_message(v: &Value, status: reqwest::StatusCode) -> String {
     let nested = &v["error"];
@@ -109,7 +107,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             let Some((token, _)) = auth::resolve_token(base) else {
                 bail!("创建 worker 需要登录：先运行 rvbench --base {base} auth login");
             };
-            let response = http()?
+            let response = http(base)?
                 .post(format!("{base}/workers"))
                 .bearer_auth(token)
                 .json(
@@ -161,7 +159,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
             backend,
             kinds,
         } => {
-            let client = http()?;
+            let client = http(base)?;
             let begin: Value = client
                 .post(format!("{base}/cluster/workers/claim"))
                 .json(&json!({"worker_id": worker_id, "board_id": board_id, "backend": backend, "kinds": kinds}))
@@ -227,7 +225,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
                     .map(|e| e.worker_id.clone())
                     .context("没有 --id，且本 host 无 worker 记录（先 worker login）")?,
             };
-            let mut req = http()?.get(format!("{base}/workers/{wid}"));
+            let mut req = http(base)?.get(format!("{base}/workers/{wid}"));
             if let Some((t, _)) = auth::resolve_token(base) {
                 req = req.bearer_auth(t);
             }
@@ -267,7 +265,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
                 "本地记录缺 worker_id；手动 DELETE /workers/<id> 撤销"
             );
             if let Some((user, _)) = auth::resolve_token(base) {
-                let r = http()?
+                let r = http(base)?
                     .delete(format!("{base}/workers/{}", entry.worker_id))
                     .bearer_auth(user)
                     .send()?;

@@ -61,6 +61,25 @@ pub fn unique(errors: &mut Vec<String>, values: Vec<String>, label: &str) {
         format!("duplicate {label}"),
     );
 }
+/// 阻塞 HTTP 客户端；loopback 目标禁用环境代理，否则本机 127.0.0.1 请求会被
+/// `HTTP_PROXY` 劫持（与 `rvb` 的 `build_client` 同口径）。
+pub(crate) fn blocking_client(
+    base: &str,
+    timeout: std::time::Duration,
+) -> anyhow::Result<reqwest::blocking::Client> {
+    let loopback = reqwest::Url::parse(base)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .is_some_and(|host| matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1"));
+    let builder = reqwest::blocking::Client::builder().timeout(timeout);
+    let builder = if loopback {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    Ok(builder.build()?)
+}
+
 /// 编译期嵌入的合同 schema 原文；`init` 会把同一份副本写到生成环境里。
 pub fn schema_text(kind: &str) -> Option<&'static str> {
     Some(match kind {

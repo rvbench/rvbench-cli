@@ -240,7 +240,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
                     device_flow(&id)?
                 }
             };
-            let http = http()?;
+            let http = crate::blocking_client(&base_url, Duration::from_secs(20))?;
             let response = http
                 .post(format!("{base_url}/auth/github/exchange"))
                 .json(&json!({"access_token": access_token}))
@@ -302,7 +302,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
                     value_date(e.expires_at)
                 );
             }
-            let http = http()?;
+            let http = crate::blocking_client(&base_url, Duration::from_secs(20))?;
             let response = http
                 .get(format!("{base_url}/auth/me"))
                 .header("Authorization", format!("Bearer {token}"))
@@ -340,7 +340,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<()> {
             let Some(entry) = credentials.auths.get(&key).cloned() else {
                 bail!("host {key} 没有本地凭据");
             };
-            let outcome = http()?
+            let outcome = crate::blocking_client(&base_url, Duration::from_secs(20))?
                 .post(format!("{base_url}/auth/logout"))
                 .header("Authorization", format!("Bearer {}", entry.token))
                 .send();

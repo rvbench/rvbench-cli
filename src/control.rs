@@ -161,9 +161,7 @@ pub fn run(base: Option<&str>, action: &Action) -> Result<i32> {
     let base = base
         .unwrap_or("http://127.0.0.1:18800")
         .trim_end_matches('/');
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(35))
-        .build()?;
+    let client = crate::blocking_client(base, Duration::from_secs(35))?;
     let (method, path, body, wait) = match action {
         Action::Submit {
             file,
